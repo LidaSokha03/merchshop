@@ -156,10 +156,7 @@ function drawCart(){
         <label>Ім'я та прізвище<input name="name" autocomplete="name" required value="${esc(f.name)}"></label>
         <label>Телефон<input name="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="+380" value="${esc(f.phone)}"></label>
         <label>Телеграм або інстаграм<input name="contact" placeholder="@нік" value="${esc(f.contact)}"></label>
-        <div><div class="lbl">Як отримати</div><div class="radio">
-          <label><input type="radio" name="how" value="pickup" ${f.how !== 'np' ? 'checked' : ''}>Самовивіз</label>
-          <label><input type="radio" name="how" value="np" ${f.how === 'np' ? 'checked' : ''}>Нова пошта</label></div></div>
-        <label id="npRow" ${f.how === 'np' ? '' : 'hidden'}>Місто і відділення Нової пошти<input name="np" value="${esc(f.np)}" placeholder="Київ, відділення 12"></label>
+        <label>Місто і відділення Нової пошти<input name="np" required value="${esc(f.np)}" placeholder="Київ, відділення 12"></label>
         <label>Коментар<textarea name="comment" placeholder="Побажання, зручний час для дзвінка"></textarea></label>
         <p class="note">${esc(C.contactNote || '')}</p>
         <div class="err" id="oerr"></div>
@@ -175,9 +172,9 @@ async function submitOrder(form){
   const err = $('#oerr');
   if (fd.name.trim().length < 2) { err.textContent = "Вкажи ім'я"; return; }
   if (fd.phone.replace(/\D/g, '').length < 9) { err.textContent = 'Вкажи номер телефону'; return; }
-  if (fd.how === 'np' && fd.np.trim().length < 3) { err.textContent = 'Вкажи місто і відділення'; return; }
-  store.set('merch-buyer', { name: fd.name, phone: fd.phone, contact: fd.contact, how: fd.how, np: fd.np });
-  const delivery = fd.how === 'np' ? 'Нова пошта: ' + fd.np.trim() : 'Самовивіз';
+  if (fd.np.trim().length < 3) { err.textContent = 'Вкажи місто і відділення'; return; }
+  store.set('merch-buyer', { name: fd.name, phone: fd.phone, contact: fd.contact, np: fd.np });
+  const delivery = 'Нова пошта: ' + fd.np.trim();
   const items = lines().map(l => ({ product_id: l.id, size: l.size, qty: l.qty }));
   const btn = $('#sendBtn'); btn.disabled = true; btn.textContent = 'Надсилаємо…'; err.textContent = '';
   let num;
@@ -199,7 +196,6 @@ $('#drawer').addEventListener('click', e => {
   else if (t.id === 'toCheckout') { step = 'form'; drawCart(); }
   else if (t.id === 'backCart') { step = 'cart'; drawCart(); }
 });
-$('#drawer').addEventListener('change', e => { if (e.target.name === 'how') $('#npRow').hidden = e.target.value !== 'np'; });
 $('#drawer').addEventListener('submit', e => { e.preventDefault(); submitOrder(e.target); });
 
 /* ---------- open / close ---------- */
