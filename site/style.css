@@ -75,7 +75,7 @@ button{cursor:pointer}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:2px}
 .tile{display:grid;place-items:center;aspect-ratio:4/3.4;overflow:hidden;background:var(--card)}
 .tile.t2{background:#E6ECF5}
-.tile img{width:70%;height:80%;object-fit:contain;transition:transform 1.2s cubic-bezier(.2,.7,.2,1);filter:drop-shadow(0 30px 30px rgba(20,24,32,.16))}
+.tile img{width:70%;height:80%;object-fit:contain;transition:transform 1.2s cubic-bezier(.2,.7,.2,1)}
 .tile:hover img{transform:scale(1.04)}
 
 /* catalogue */
@@ -276,3 +276,6 @@ span.st-new{background:var(--blue);border-color:var(--blue);color:#fff}span.st-c
 .login h1{font-size:30px;text-align:center;font-weight:600}
 .count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--blue);color:#fff;font-size:12px}
 .top .sp{flex:1}
+
+/* фото з білим фоном зливаються з сірими плитками */
+.tile img,.card .ph img,.slides img,.thumbs img,.line img,.row img,.photo img{mix-blend-mode:multiply}
