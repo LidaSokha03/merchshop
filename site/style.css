@@ -42,7 +42,7 @@ button{cursor:pointer}
 .top .wrap{display:flex;align-items:center;gap:20px;padding:0 var(--pad);height:60px;max-width:none}
 .shop .top .wrap{display:grid;grid-template-columns:1fr auto 1fr}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:700;font-size:14px;text-transform:uppercase;letter-spacing:.18em;white-space:nowrap}
-.brand img{width:30px;height:30px;object-fit:contain}
+.brand img{width:44px;height:44px;object-fit:contain}
 .nav-l{display:flex;gap:28px}
 .nav-l a,.bag{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;text-decoration:none;white-space:nowrap}
 .nav-l a{position:relative;padding:6px 0}
