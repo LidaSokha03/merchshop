@@ -120,7 +120,7 @@ function editor(p){
       <div><div class="lbl">Фото <span class="note">(перше фото — обкладинка; стрілками можна міняти порядок)</span></div>
         <div class="photos" id="photos"></div>
         <input type="file" id="files" accept="image/*" multiple hidden>
-        <label class="switch" style="margin-top:10px"><input type="checkbox" id="cutBg" checked>Прибирати білий фон з нових фото (тоді річ гарно висить на вішаку)</label></div>
+        <label class="switch" style="margin-top:10px"><input type="checkbox" id="cutBg" checked>Прибирати білий фон з нових фото (тоді річ гарно виглядає на сірій плитці в каталозі)</label></div>
       <div class="two">
         <label class="switch"><input type="checkbox" name="active" ${p?.active ? 'checked' : ''}>Показувати в магазині</label>
         <label class="switch"><input type="checkbox" name="sold_out" ${p?.sold_out ? 'checked' : ''}>Немає в наявності</label>

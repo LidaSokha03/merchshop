@@ -3,72 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0F1722">
+<meta name="theme-color" content="#ffffff">
 <title>Мерч Проект табору</title>
-<meta name="description" content="Мерчшоп Проект табору: худі, футболки, пляшки та попсокети з кабанчиками, намальованими в таборі.">
+<meta name="description" content="Мерчшоп Проект табору: худі та футболки з кабанчиками, намальованими в таборі.">
 <link rel="icon" href="img/boar-head.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;1,8..60,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="shop">
+<div class="ann" aria-label="Оголошення"><div class="ann-track" aria-hidden="true">
+  <span>Дроп 01 вже тут</span><span>Самовивіз або Нова пошта</span><span>Малюнки з табору на одязі</span><span>Оплата після підтвердження</span>
+  <span>Дроп 01 вже тут</span><span>Самовивіз або Нова пошта</span><span>Малюнки з табору на одязі</span><span>Оплата після підтвердження</span>
+</div><span class="sr">Дроп 01. Самовивіз або Нова пошта. Оплата після підтвердження.</span></div>
+
 <header class="top"><div class="wrap">
-  <a class="brand" href="#top"><img src="img/boar-head.webp" alt=""><span>Проект табір</span></a>
-  <nav aria-label="Розділи"><a href="#rail">Рейка</a><a href="#shop">Каталог</a><a href="#how">Як замовити</a></nav>
-  <button class="bag" id="cartBtn" type="button">Кошик <span class="count" id="cartCount">0</span></button>
+  <nav class="nav-l" aria-label="Розділи" id="topnav"><a href="#shop">Каталог</a><a href="#about">Про мерч</a><a href="#how">Як замовити</a></nav>
+  <a class="brand" href="#top" aria-label="Проект табір, на початок"><img src="img/boar-head.webp" alt=""><span>Проект табір</span></a>
+  <button class="bag" id="cartBtn" type="button">Кошик <span id="cartCount">0</span></button>
 </div></header>
 
 <main id="top">
   <section class="hero">
-    <div class="hero-in">
-      <p class="eyebrow" id="dropInfo">Дроп 01</p>
-      <h1>Мерч<br>Проект табору</h1>
-      <div class="hero-row">
-        <p class="lead">Речі<br>з табірних малюнків.</p>
-        <div class="hero-side">
-          <p>Худі, футболки й дрібнички з кабанчиками, яких малюють у таборі. Обирай, замовляй, а ми напишемо щодо оплати й доставки.</p>
-          <span class="rule"></span>
-          <p class="small">Самовивіз або Нова пошта.</p>
-        </div>
-      </div>
+    <div class="hero-txt">
+      <div><p class="kick" id="dropInfo">Дроп 01</p><h1>Мерч Проект табору</h1></div>
+      <div class="hero-side"><p class="sub">Речі з <i>табірних малюнків</i>. Худі й футболки з кабанчиками, яких малюють у таборі.</p><a class="btn" href="#shop">Дивитись колекцію</a></div>
     </div>
-
-    <div id="rail" class="railwrap" aria-label="Рейка з товарами">
-      <div class="rail" id="railEl"><div class="bar"></div><div class="track" id="track"></div></div>
-      <div class="railctl">
-        <p class="hint">↓ Наведи, щоб зупинити. Клікни, щоб роздивитись. Перетягни вниз, щоб покласти в кошик.</p>
-        <div class="arrows"><button type="button" id="prev" aria-label="Назад">←</button><button type="button" id="next" aria-label="Вперед">→</button><a class="pill" href="#shop">Увесь каталог →</a></div>
-      </div>
+    <div class="tiles">
+      <a class="tile t1" href="#shop" data-hero="0"><img id="h0" src="img/merch/hoodie-boars.webp" alt=""></a>
+      <a class="tile t2" href="#shop" data-hero="1"><img id="h1" src="img/merch/tee-blue.webp" alt=""></a>
     </div>
   </section>
 
-  <section class="band" id="shop"><div class="wrap">
-    <div class="sechead">
-      <h2>Каталог</h2>
-      <div class="stats" id="stats"></div>
+  <section class="cat-sec" id="shop">
+    <div class="wrap">
+      <div class="sechead">
+        <h2>Каталог</h2>
+        <div class="cats" id="cats" role="toolbar" aria-label="Категорії"></div>
+      </div>
+      <div class="grid" id="grid" aria-live="polite"><p class="note">Завантажуємо товари…</p></div>
     </div>
-    <div class="cats" id="cats"></div>
-    <div class="grid" id="grid" aria-live="polite"><p class="note">Завантажуємо товари…</p></div>
-  </div></section>
+  </section>
 
-  <section class="band soft" id="how"><div class="wrap how">
-    <div class="howart"><h2>Як замовити</h2><img class="collage" src="img/collage.webp" alt="Чорно-білий колаж з кабанами і написом «Проект табір»" loading="lazy"></div>
+  <section class="about" id="about">
+    <div class="about-img"><img src="img/collage.webp" alt="Чорно-білий колаж з кабанами і написом «Проект табір»" loading="lazy"></div>
+    <div class="about-txt">
+      <p class="kick">Про мерч</p>
+      <h2>Кожен принт колись був малюнком у таборі</h2>
+      <p class="serif">Кабанчики, квіти, написи від руки. Ми переносимо їх на худі й футболки, щоб табір лишався з тобою і після зміни.</p>
+      <a class="btn line" href="#shop">До каталогу</a>
+    </div>
+  </section>
+
+  <section class="how" id="how"><div class="wrap">
+    <div class="sechead"><h2>Як замовити</h2></div>
     <ol class="steps">
-      <li><b>01</b><span>Обери річ і розмір. Можна просто перетягнути її з рейки в кошик.</span></li>
-      <li><b>02</b><span>Залиш ім'я, телефон і як зручно отримати: самовивіз або Нова пошта.</span></li>
-      <li><b>03</b><span>Ми напишемо або зателефонуємо, щоб підтвердити замовлення і домовитися про оплату.</span></li>
-      <li><b>04</b><span>Забираєш свій мерч і носиш з гордістю.</span></li>
+      <li><b>01</b><h3>Обери</h3><p>Річ і розмір, поклади в кошик.</p></li>
+      <li><b>02</b><h3>Залиш контакти</h3><p>Ім'я, телефон і як зручно отримати: самовивіз або Нова пошта.</p></li>
+      <li><b>03</b><h3>Підтвердження</h3><p>Ми напишемо або зателефонуємо, щоб домовитися про оплату.</p></li>
+      <li><b>04</b><h3>Носи</h3><p>Забираєш свій мерч і носиш з гордістю.</p></li>
     </ol>
-    <button class="pill big" type="button" id="openCart2">Відкрити кошик →</button>
   </div></section>
 </main>
 
 <footer class="site"><div class="wrap">
-  <div class="fbrand"><img src="img/flower-boar.webp" alt=""><span>Мерч Проект табору. Створено командою ГО «Проект».</span></div>
-  <a href="#top">Нагору ↑</a>
+  <div class="fbig">Проект табір</div>
+  <div class="frow">
+    <span>Мерч Проекту табору. Створено командою ГО «Проект».</span>
+    <nav aria-label="Нижнє меню"><a href="#shop">Каталог</a><a href="#how">Як замовити</a><a href="#top">Нагору ↑</a></nav>
+  </div>
 </div></footer>
 
-<div class="dropzone" id="dropzone" aria-hidden="true">Кидай сюди, щоб покласти в кошик</div>
 <div class="scrim" id="scrim"></div>
 <div class="modal" id="pmodal" role="dialog" aria-modal="true" aria-labelledby="pTitle"></div>
 

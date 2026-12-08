@@ -31,151 +31,47 @@ async function load(){
 }
 
 function render(){
-  buildRail(); renderStats(); renderGrid();
-  $('#dropInfo').textContent = `Дроп 01 · ${products.length} ${plural(products.length, 'річ', 'речі', 'речей')} на рейці`;
+  renderGrid(); renderHero();
+  $('#dropInfo').textContent = `Дроп 01 · ${products.length} ${plural(products.length, 'річ', 'речі', 'речей')}`;
 }
 
-function renderStats(){
-  const by = {};
-  products.forEach(p => { const c = p.category || 'Інше'; by[c] = (by[c] || 0) + 1; });
-  $('#stats').innerHTML = Object.entries(by).map(([c, n]) => `
-    <button class="stat" type="button" data-jump="${esc(c)}"><b>${n}</b><span>${esc(c)}</span></button>`).join('');
+function renderHero(){
+  // Дві речі з різних категорій на головному екрані
+  const withPic = products.filter(p => p.images?.length);
+  const a = withPic[0], b = withPic.find(p => p.category !== a?.category) || withPic[1];
+  [a, b].forEach((p, i) => { if (!p) return; const t = $(`[data-hero="${i}"]`); $(`#h${i}`).src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
 }
 
 function renderGrid(){
   const cats = ['Усі', ...new Set(products.map(p => p.category).filter(Boolean))];
   if (!cats.includes(cat)) cat = 'Усі';
-  $('#cats').innerHTML = cats.length > 2 ? cats.map(c => `<button class="chip" type="button" aria-pressed="${c === cat}" data-cat="${esc(c)}">${esc(c)}</button>`).join('') : '';
+  const count = c => c === 'Усі' ? products.length : products.filter(p => p.category === c).length;
+  $('#cats').innerHTML = cats.length > 2 ? cats.map(c => `<button class="tab" type="button" aria-pressed="${c === cat}" data-cat="${esc(c)}">${esc(c)}<sup>${count(c)}</sup></button>`).join('') : '';
   const list = products.filter(p => cat === 'Усі' || p.category === cat);
-  $('#grid').innerHTML = list.length ? list.map(p => `
-    <button class="card" type="button" data-id="${esc(p.id)}">
-      <div class="ph"><img loading="lazy" src="${esc(img(p.images?.[0]))}" alt=""></div>
-      <div class="info">
-        <div class="meta"><span class="num">${pad(products.indexOf(p) + 1)}</span><span>${esc(p.category || '')}</span>${p.sold_out ? '<span class="sold">Немає</span>' : ''}</div>
-        <div class="price">${money(p.price)}</div>
-        <h3>${esc(p.title)}</h3>
-        <p class="desc">${esc((p.sizes || []).length ? 'Розміри: ' + p.sizes.join(', ') : 'Один розмір')}</p>
+  $('#grid').innerHTML = list.length ? list.map(p => {
+    const pics = p.images || [];
+    const multi = (p.sizes || []).length > 1;
+    return `
+    <div class="card${p.sold_out ? ' is-sold' : ''}" data-id="${esc(p.id)}">
+      <div class="ph">
+        <img loading="lazy" src="${esc(img(pics[0]))}" alt="">
+        ${pics[1] ? `<img class="alt" loading="lazy" src="${esc(img(pics[1]))}" alt="">` : ''}
+        ${p.sold_out ? '<span class="badge">Немає</span>' : ''}
+        ${p.sold_out ? '' : `<button class="quick" type="button" data-quick="${esc(p.id)}">${multi ? 'Обрати розмір' : '+ У кошик'}</button>`}
       </div>
-    </button>`).join('')
-    : `<div class="empty" style="grid-column:1/-1"><img src="img/proj-kemp.webp" alt=""><h3>Рейка поки порожня</h3><span class="note">Нові речі вже готуються. Зазирни трохи пізніше.</span></div>`;
-}
-
-/* ---------- rail ---------- */
-// Вішак: гачок над рейкою, плечики і дві прищіпки, на яких висить бирка з річчю
-const HOOK = `<svg class="hook" viewBox="0 0 200 72" aria-hidden="true" preserveAspectRatio="xMidYMin meet">
-  <path d="M100 36 C100 27 111 25 111 15 C111 7 106 3 100 3 C94 3 89 7 89 13" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
-  <path d="M100 34 L18 62 Q8 66 14 70 L186 70 Q192 66 182 62 Z" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>
-  <circle cx="100" cy="35" r="4" fill="currentColor"/>
-</svg>`;
-const rail = { x: 0, W: 0, speed: 38, paused: false, mode: null, tween: null };
-
-function buildRail(){
-  const track = $('#track'), el = $('#railEl');
-  if (!products.length) { track.innerHTML = ''; el.style.display = 'none'; $('.railctl').style.display = 'none'; return; }
-  el.style.display = ''; $('.railctl').style.display = '';
-  const tag = (p, i) => `
-    <button class="item${p.sold_out ? ' sold' : ''}" type="button" data-id="${esc(p.id)}" ${i >= products.length ? 'tabindex="-1" aria-hidden="true"' : ''} aria-label="${esc(p.title)}, ${esc(money(p.price))}">
-      ${HOOK}
-      <img class="gar" src="${esc(img(p.images?.[0]))}" alt="" draggable="false">
-      <span class="ptag"><span class="num">${pad(products.indexOf(p) + 1)}</span><b>${esc(p.title)}</b><span>${p.sold_out ? 'Немає' : esc(money(p.price))}</span></span>
-    </button>`;
-  // Повторюємо товари, щоб рейка була довша за екран, а потім дублюємо для безшовного кола
-  let base = [...products];
-  track.innerHTML = base.map(tag).join('');
-  const one = () => track.scrollWidth;
-  let guard = 0;
-  while (one() < innerWidth * 1.2 && guard++ < 12) { base = base.concat(products); track.innerHTML = base.map(tag).join(''); }
-  const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
-  rail.W = track.scrollWidth + gap;
-  track.innerHTML = base.concat(base).map((p, i) => tag(p, i)).join('');
-  rail.x = 0; place();
-}
-
-function place(){
-  if (rail.W) rail.x = ((rail.x % rail.W) - rail.W) % rail.W;
-  $('#track').style.transform = `translate3d(${rail.x}px,0,0)`;
-}
-
-let last = performance.now();
-function tick(t){
-  const dt = Math.min(64, t - last) / 1000; last = t;
-  if (rail.tween) {
-    const k = Math.min(1, (t - rail.tween.t0) / 380), e = 1 - (1 - k) ** 3;
-    rail.x = rail.tween.from + rail.tween.d * e; if (k >= 1) rail.tween = null; place();
-  } else if (!rail.paused && !rail.mode && !reduce && !document.hidden && !$('.modal.on, .drawer.on')) {
-    rail.x -= rail.speed * dt; place();
-  }
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
-
-function nudge(dir){
-  const it = $('#track .item'); if (!it) return;
-  const step = it.offsetWidth + (parseFloat(getComputedStyle($('#track')).columnGap) || 0);
-  rail.tween = { from: rail.x, d: -dir * step, t0: performance.now() };
-}
-$('#prev').onclick = () => nudge(-1);
-$('#next').onclick = () => nudge(1);
-
-const railEl = $('#railEl');
-railEl.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && e.target.closest('.item')) rail.paused = true; });
-railEl.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('.item')) rail.paused = false; });
-
-let drag = null, suppressClick = false;
-railEl.addEventListener('pointerdown', e => {
-  if (e.button !== 0) return;
-  drag = { sx: e.clientX, sy: e.clientY, x0: rail.x, item: e.target.closest('.item'), type: e.pointerType, id: e.pointerId };
-  rail.tween = null;
-});
-addEventListener('pointermove', e => {
-  if (!drag || e.pointerId !== drag.id) return;
-  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-  if (!rail.mode) {
-    if (Math.hypot(dx, dy) < 7) return;
-    if (drag.type === 'mouse' && drag.item && Math.abs(dy) > Math.abs(dx)) startLift(drag.item);
-    else if (Math.abs(dx) >= Math.abs(dy)) { rail.mode = 'scroll'; railEl.classList.add('dragging'); try { railEl.setPointerCapture(e.pointerId); } catch {} }
-    else { drag = null; return; }
-  }
-  if (rail.mode === 'scroll') { rail.x = drag.x0 + dx; place(); }
-  else if (rail.mode === 'lift') moveLift(e.clientX, e.clientY);
-});
-const endDrag = e => {
-  if (!drag || (e && e.pointerId !== drag.id)) return;
-  if (rail.mode) suppressClick = true;
-  if (rail.mode === 'lift') endLift();
-  rail.mode = null; drag = null; railEl.classList.remove('dragging');
-  setTimeout(() => suppressClick = false, 0);
-};
-addEventListener('pointerup', endDrag);
-addEventListener('pointercancel', endDrag);
-
-let ghost = null, overBag = false;
-function startLift(item){
-  rail.mode = 'lift';
-  ghost = document.createElement('div'); ghost.className = 'ghostdrag';
-  ghost.innerHTML = `<img src="${esc(item.querySelector('img').src)}" alt="">`;
-  ghost.dataset.id = item.dataset.id;
-  document.body.appendChild(ghost);
-  $('#dropzone').classList.add('on');
-}
-function hit(el, x, y){ const r = el.getBoundingClientRect(); return x >= r.left - 12 && x <= r.right + 12 && y >= r.top - 12 && y <= r.bottom + 12; }
-function moveLift(x, y){
-  ghost.style.left = x + 'px'; ghost.style.top = y + 'px';
-  overBag = hit($('#dropzone'), x, y) || hit($('#cartBtn'), x, y);
-  $('#dropzone').classList.toggle('over', overBag); $('#cartBtn').classList.toggle('over', overBag);
-}
-function endLift(){
-  const id = ghost?.dataset.id;
-  ghost?.remove(); ghost = null;
-  $('#dropzone').classList.remove('on', 'over'); $('#cartBtn').classList.remove('over');
-  if (overBag && id) quickAdd(id);
-  overBag = false;
+      <button class="info" type="button" data-open="${esc(p.id)}">
+        <span class="t">${esc(p.title)}</span><span class="price">${money(p.price)}</span>
+        <span class="s">${esc((p.sizes || []).length ? p.sizes.join(' · ') : 'Один розмір')}</span>
+      </button>
+    </div>`;
+  }).join('')
+    : `<div class="empty" style="grid-column:1/-1"><img src="img/proj-kemp.webp" alt=""><h3>Поки порожньо</h3><span class="note">Нові речі вже готуються. Зазирни трохи пізніше.</span></div>`;
 }
 
 function quickAdd(id){
   const p = products.find(x => x.id === id); if (!p) return;
   if (p.sold_out) { toast('Цієї речі зараз немає'); return; }
-  if ((p.sizes || []).length > 1) { openProduct(id, 'Обери розмір, і річ полетить у кошик'); return; }
+  if ((p.sizes || []).length > 1) { openProduct(id, 'Обери розмір'); return; }
   addLine(p, p.sizes?.[0] || '', 1);
 }
 function addLine(p, size, qty){
@@ -195,15 +91,15 @@ function openProduct(id, hint){
     <div class="pm">
       <div class="gal">
         <div class="slides" id="slides">${pics.map((s, i) => `<div><img src="${esc(img(s))}" alt="${esc(p.title)}, фото ${i + 1}"></div>`).join('')}</div>
-        <span class="cap" id="cap">Фото 1 / ${pics.length}</span>
+        <span class="cap" id="cap">${pics.length > 1 ? `1 / ${pics.length}` : ''}</span>
         ${pics.length > 1 ? `<div class="nav"><button type="button" data-step="-1" aria-label="Попереднє фото">‹</button><button type="button" data-step="1" aria-label="Наступне фото">›</button></div>` : ''}
       </div>
-      ${pics.length > 1 ? `<div class="thumbs">${pics.map((s, i) => `<button type="button" data-th="${i}" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><b>${pad(i + 1)}</b><img src="${esc(img(s))}" alt=""></button>`).join('')}</div>` : ''}
+      ${pics.length > 1 ? `<div class="thumbs">${pics.map((s, i) => `<button type="button" data-th="${i}" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(img(s))}" alt=""></button>`).join('')}</div>` : ''}
       <div class="body">
-        <div class="ctr"><span>${pad(idx + 1)} / ${pad(products.length)} · ${esc(p.category || '')}</span>
+        <div class="ctr"><span>${esc(p.category || 'Мерч')} · ${pad(idx + 1)}/${pad(products.length)}</span>
           <div class="arrows"><button type="button" data-pp="-1" aria-label="Попередня річ">←</button><button type="button" data-pp="1" aria-label="Наступна річ">→</button><button class="x" type="button" data-close aria-label="Закрити">×</button></div></div>
         <h2 id="pTitle">${esc(p.title)}</h2>
-        <div class="price" style="font-size:24px">${money(p.price)}</div>
+        <div class="price">${money(p.price)}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
         ${(p.sizes || []).length ? `<div><div class="lbl">Розмір</div><div class="sizes" id="sizes">${p.sizes.map(s => `<button type="button" aria-pressed="${s === current.size}" data-size="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
         <div><div class="lbl">Кількість</div><div class="qty"><button type="button" data-q="-1" aria-label="Менше">−</button><span id="qv">1</span><button type="button" data-q="1" aria-label="Більше">+</button></div></div>
@@ -213,7 +109,7 @@ function openProduct(id, hint){
     </div>`;
   if (!$('#pmodal').classList.contains('on')) open('#pmodal');
   const sl = $('#slides');
-  sl.addEventListener('scroll', () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); $('#cap').textContent = `Фото ${i + 1} / ${pics.length}`; $$('.thumbs button').forEach((b, k) => b.classList.toggle('on', k === i)); }, { passive: true });
+  sl.addEventListener('scroll', () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); $('#cap').textContent = `${i + 1} / ${pics.length}`; $$('.thumbs button').forEach((b, k) => b.classList.toggle('on', k === i)); }, { passive: true });
 }
 
 function slide(d){ const sl = $('#slides'); if (sl) sl.scrollBy({ left: d * sl.clientWidth, behavior: 'smooth' }); }
@@ -313,18 +209,16 @@ function closeAll(){ $$('.modal.on, .drawer.on').forEach(el => { el.classList.re
 
 document.addEventListener('click', e => {
   if (e.target.closest('[data-close]') || e.target.id === 'scrim') { closeAll(); return; }
-  const card = e.target.closest('.card, .item'); if (card) { if (!suppressClick) openProduct(card.dataset.id); return; }
+  const q = e.target.closest('[data-quick]'); if (q) { quickAdd(q.dataset.quick); return; }
+  const h = e.target.closest('[data-hero]'); if (h && h.dataset.id) { e.preventDefault(); openProduct(h.dataset.id); return; }
+  const card = e.target.closest('.card'); if (card) { openProduct(card.dataset.id); return; }
   const c = e.target.closest('[data-cat]'); if (c) { cat = c.dataset.cat; renderGrid(); return; }
-  const j = e.target.closest('[data-jump]'); if (j) { e.preventDefault(); cat = j.dataset.jump; renderGrid(); $('#shop').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' }); }
 });
 const openCart = () => { step = 'cart'; drawCart(); open('#drawer'); };
 $('#cartBtn').addEventListener('click', openCart);
-$('#openCart2').addEventListener('click', openCart);
-let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (products.length) buildRail(); }, 200); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeAll();
   if ($('#pmodal.on') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) slide(e.key === 'ArrowLeft' ? -1 : 1);
-  if (e.key === 'Escape' && ghost) { overBag = false; endDrag(); }
 });
 
 saveCart(); load();
