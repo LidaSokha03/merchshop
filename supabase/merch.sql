@@ -1,6 +1,6 @@
 -- Мерчшоп Проект табору: товари, замовлення, фото.
 -- Для окремого проєкту Supabase. Вставте весь файл у SQL Editor і натисніть Run.
--- Перший, хто зареєструється на сторінці admin.html, автоматично стає адміном.
+-- Перший, хто зареєструється на сторінці /adminprojectsecret, автоматично стає адміном.
 -- Далі нових адмінів додають у розділі «Адміни» за email.
 
 create table if not exists public.merch_admins (
@@ -34,7 +34,7 @@ drop trigger if exists merch_first_admin on auth.users;
 create trigger merch_first_admin after insert on auth.users
 for each row execute function public.merch_first_admin();
 
--- Додати адміна за email (людина має спершу зареєструватися на admin.html).
+-- Додати адміна за email (людина має спершу зареєструватися на /adminprojectsecret).
 create or replace function public.merch_add_admin(p_email text) returns text
 language plpgsql security definer set search_path = '' as $$
 declare u record;
