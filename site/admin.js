@@ -81,7 +81,7 @@ async function loadProducts(){
   products = data;
   v.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px">
-      <h1 style="font-size:46px">Товари <span class="note" style="font-family:'PT Sans';font-size:16px">${products.filter(p => p.active).length} у магазині з ${products.length}</span></h1>
+      <h1 style="font-size:clamp(28px,3.4vw,40px)">Товари <span class="note" style="font-size:15px;text-transform:none;font-weight:500;letter-spacing:0">${products.filter(p => p.active).length} у магазині з ${products.length}</span></h1>
       <button class="btn alt" type="button" id="addP">+ Новий товар</button>
     </div>
     <div class="rows">${products.length ? products.map(p => `
@@ -119,7 +119,8 @@ function editor(p){
         <div class="sizechips" id="sizes"></div></div>
       <div><div class="lbl">Фото <span class="note">(перше фото — обкладинка; стрілками можна міняти порядок)</span></div>
         <div class="photos" id="photos"></div>
-        <input type="file" id="files" accept="image/*" multiple hidden></div>
+        <input type="file" id="files" accept="image/*" multiple hidden>
+        <label class="switch" style="margin-top:10px"><input type="checkbox" id="cutBg" checked>Прибирати білий фон з нових фото (тоді річ гарно висить на вішаку)</label></div>
       <div class="two">
         <label class="switch"><input type="checkbox" name="active" ${p?.active ? 'checked' : ''}>Показувати в магазині</label>
         <label class="switch"><input type="checkbox" name="sold_out" ${p?.sold_out ? 'checked' : ''}>Немає в наявності</label>
@@ -196,13 +197,45 @@ function addFiles(list){
 }
 
 // Зменшує фото до 1600px і стискає в WebP, щоб сайт вантажився швидко
+// Прибирає світлий однотонний фон навколо речі (заливка від країв), щоб одяг «висів» на вішаку на сайті.
+// Якщо фон не світлий (кольорова фотографія), нічого не змінює.
+function removeLightBackground(ctx, w, h){
+  const im = ctx.getImageData(0, 0, w, h), d = im.data;
+  const px = (x, y) => (y * w + x) * 4;
+  const samples = [];
+  for (const [x, y] of [[2, 2], [w - 3, 2], [2, h - 3], [w - 3, h - 3], [w >> 1, 2], [w >> 1, h - 3]]) { const i = px(x, y); samples.push([d[i], d[i + 1], d[i + 2]]); }
+  const bg = [0, 1, 2].map(c => samples.map(s => s[c]).sort((a, b) => a - b)[3]);
+  if (Math.min(...bg) < 215) return;
+  const tol = 30 * 30, seen = new Uint8Array(w * h), stack = [];
+  const isBg = i => { const o = i * 4, r = d[o] - bg[0], g = d[o + 1] - bg[1], b = d[o + 2] - bg[2]; return r * r + g * g + b * b < tol; };
+  for (let x = 0; x < w; x++) { stack.push(x, (h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { stack.push(y * w, y * w + w - 1); }
+  while (stack.length) {
+    const i = stack.pop();
+    if (seen[i] || !isBg(i)) continue;
+    seen[i] = 1;
+    const x = i % w, y = (i / w) | 0;
+    if (x > 0) stack.push(i - 1); if (x < w - 1) stack.push(i + 1);
+    if (y > 0) stack.push(i - w); if (y < h - 1) stack.push(i + w);
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i]) { d[i * 4 + 3] = 0; continue; }
+    const x = i % w, y = (i / w) | 0;
+    // м'який край: піксель поруч із фоном стає напівпрозорим
+    if ((x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (y > 0 && seen[i - w]) || (y < h - 1 && seen[i + w])) d[i * 4 + 3] = 150;
+  }
+  ctx.putImageData(im, 0, 0);
+}
+
 async function shrink(file){
   if (file.type === 'image/gif') return { blob: file, ext: 'gif', type: file.type };
   try {
     const bmp = await createImageBitmap(file);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
-    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    if ($('#cutBg')?.checked) removeLightBackground(ctx, cv.width, cv.height);
     const blob = await new Promise(r => cv.toBlob(r, 'image/webp', 0.86));
     if (blob && blob.type === 'image/webp') return { blob, ext: 'webp', type: 'image/webp' };
   } catch {}
@@ -263,7 +296,7 @@ function drawOrders(){
   const sum = list.filter(o => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
   $('#view').innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px">
-      <h1 style="font-size:46px">Замовлення</h1>
+      <h1 style="font-size:clamp(28px,3.4vw,40px)">Замовлення</h1>
       <label class="form" style="display:flex;gap:8px;align-items:center;font-weight:700">Показати
         <select id="of">${[['active','Активні'],['all','Усі'],...Object.entries(STATUSES)].map(([k, t]) => `<option value="${k}" ${k === ofilter ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     </div>
@@ -298,7 +331,7 @@ async function loadAdmins(){
   const { data, error } = await sb.from('merch_admins').select('*').order('created_at');
   if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   v.innerHTML = `
-    <h1 style="font-size:46px;margin-bottom:6px">Адміни</h1>
+    <h1 style="font-size:clamp(28px,3.4vw,40px);margin-bottom:6px">Адміни</h1>
     <p class="note">Щоб додати адміна: людина реєструється на цій сторінці, а ти вписуєш її email нижче.</p>
     <div class="rows" style="max-width:640px;margin:14px 0">${data.map(a => `
       <div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(a.email)}</div><div class="s">${a.user_id === me.id ? 'це ти' : 'з ' + new Date(a.created_at).toLocaleDateString('uk-UA')}</div></div>
