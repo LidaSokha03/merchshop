@@ -1,0 +1,183 @@
+-- Мерчшоп Проект табору: товари, замовлення, фото.
+-- Для окремого проєкту Supabase. Вставте весь файл у SQL Editor і натисніть Run.
+-- Перший, хто зареєструється на сторінці admin.html, автоматично стає адміном.
+-- Далі нових адмінів додають у розділі «Адміни» за email.
+
+create table if not exists public.merch_admins (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  email      text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.merch_admins enable row level security;
+
+create or replace function public.is_merch_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.merch_admins where user_id = (select auth.uid()));
+$$;
+grant execute on function public.is_merch_admin() to anon, authenticated;
+
+drop policy if exists merch_admins_read on public.merch_admins;
+create policy merch_admins_read on public.merch_admins
+  for select to authenticated using ((select public.is_merch_admin()));
+grant select on public.merch_admins to authenticated;
+
+-- Перший зареєстрований користувач стає адміном.
+create or replace function public.merch_first_admin() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.merch_admins) then
+    insert into public.merch_admins (user_id, email) values (new.id, coalesce(new.email,''));
+  end if;
+  return new;
+end $$;
+drop trigger if exists merch_first_admin on auth.users;
+create trigger merch_first_admin after insert on auth.users
+for each row execute function public.merch_first_admin();
+
+-- Додати адміна за email (людина має спершу зареєструватися на admin.html).
+create or replace function public.merch_add_admin(p_email text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare u record;
+begin
+  if not public.is_merch_admin() then raise exception 'Лише для адмінів'; end if;
+  select id, email into u from auth.users where lower(email) = lower(trim(p_email));
+  if not found then raise exception 'Спершу ця людина має зареєструватися на сторінці адмінки'; end if;
+  insert into public.merch_admins (user_id, email) values (u.id, u.email) on conflict do nothing;
+  return u.email;
+end $$;
+
+create or replace function public.merch_remove_admin(p_user uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_merch_admin() then raise exception 'Лише для адмінів'; end if;
+  if p_user = auth.uid() then raise exception 'Не можна прибрати себе'; end if;
+  delete from public.merch_admins where user_id = p_user;
+end $$;
+revoke all on function public.merch_add_admin(text) from public, anon;
+revoke all on function public.merch_remove_admin(uuid) from public, anon;
+grant execute on function public.merch_add_admin(text) to authenticated;
+grant execute on function public.merch_remove_admin(uuid) to authenticated;
+
+create table if not exists public.merch_products (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null check (length(title) between 1 and 120),
+  description text not null default '',
+  category    text not null default 'Інше',
+  price       integer not null default 0 check (price >= 0),   -- гривні
+  sizes       text[] not null default '{}',                    -- порожньо = без розміру
+  images      text[] not null default '{}',                    -- шляхи у бакеті merch, перше = обкладинка
+  active      boolean not null default false,                  -- показувати у вітрині
+  sold_out    boolean not null default false,
+  sort        integer not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.merch_orders (
+  id          uuid primary key default gen_random_uuid(),
+  number      bigint generated always as identity,
+  created_at  timestamptz not null default now(),
+  name        text not null,
+  phone       text not null,
+  contact     text not null default '',   -- телеграм / інстаграм
+  delivery    text not null default '',   -- самовивіз або НП: місто, відділення
+  comment     text not null default '',
+  items       jsonb not null,              -- [{product_id,title,size,qty,price}]
+  total       integer not null,
+  status      text not null default 'new' check (status in ('new','confirmed','paid','sent','done','cancelled')),
+  admin_note  text not null default ''
+);
+
+create index if not exists merch_orders_created_idx on public.merch_orders (created_at desc);
+
+create or replace function public.merch_touch() returns trigger
+language plpgsql set search_path = '' as $$
+begin new.updated_at := now(); return new; end $$;
+
+drop trigger if exists merch_products_touch on public.merch_products;
+create trigger merch_products_touch before update on public.merch_products
+for each row execute function public.merch_touch();
+
+alter table public.merch_products enable row level security;
+alter table public.merch_orders   enable row level security;
+
+drop policy if exists merch_products_read  on public.merch_products;
+drop policy if exists merch_products_admin on public.merch_products;
+create policy merch_products_read on public.merch_products
+  for select to anon, authenticated using (active or (select public.is_merch_admin()));
+create policy merch_products_admin on public.merch_products
+  for all to authenticated using ((select public.is_merch_admin())) with check ((select public.is_merch_admin()));
+
+drop policy if exists merch_orders_admin on public.merch_orders;
+create policy merch_orders_admin on public.merch_orders
+  for all to authenticated using ((select public.is_merch_admin())) with check ((select public.is_merch_admin()));
+-- Покупці не читають і не пишуть merch_orders напряму, лише через merch_place_order.
+
+grant select on public.merch_products to anon, authenticated;
+grant insert, update, delete on public.merch_products to authenticated;
+grant select, update, delete on public.merch_orders to authenticated;
+
+-- Оформлення замовлення: ціни і назви беруться з бази, а не з браузера.
+create or replace function public.merch_place_order(
+  p_name text, p_phone text, p_contact text, p_delivery text, p_comment text, p_items jsonb
+) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare
+  it jsonb; prod public.merch_products; q int; sz text;
+  clean jsonb := '[]'::jsonb; tot int := 0; num bigint;
+begin
+  if coalesce(length(trim(p_name)),0) < 2 or coalesce(length(trim(p_phone)),0) < 7 then
+    raise exception 'Вкажіть ім''я і телефон';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 or jsonb_array_length(p_items) > 30 then
+    raise exception 'Кошик порожній';
+  end if;
+  for it in select * from jsonb_array_elements(p_items) loop
+    select * into prod from public.merch_products
+      where id = (it->>'product_id')::uuid and active and not sold_out;
+    if not found then raise exception 'Товар більше недоступний'; end if;
+    q := greatest(1, least(20, coalesce((it->>'qty')::int, 1)));
+    sz := coalesce(it->>'size', '');
+    if cardinality(prod.sizes) > 0 and not (sz = any(prod.sizes)) then
+      raise exception 'Оберіть розмір для «%»', prod.title;
+    end if;
+    clean := clean || jsonb_build_object('product_id', prod.id, 'title', prod.title,
+      'size', sz, 'qty', q, 'price', prod.price, 'image', prod.images[1]);
+    tot := tot + q * prod.price;
+  end loop;
+  insert into public.merch_orders (name, phone, contact, delivery, comment, items, total)
+  values (left(trim(p_name),100), left(trim(p_phone),40), left(coalesce(p_contact,''),100),
+          left(coalesce(p_delivery,''),300), left(coalesce(p_comment,''),1000), clean, tot)
+  returning number into num;
+  return num;
+end $$;
+
+revoke all on function public.merch_place_order(text,text,text,text,text,jsonb) from public;
+grant execute on function public.merch_place_order(text,text,text,text,text,jsonb) to anon, authenticated;
+
+-- Фото товарів: публічний бакет, писати можуть лише адміни.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('merch', 'merch', true, 10485760, array['image/jpeg','image/png','image/webp','image/gif'])
+on conflict (id) do nothing;
+
+drop policy if exists merch_storage_admin_insert on storage.objects;
+drop policy if exists merch_storage_admin_update on storage.objects;
+drop policy if exists merch_storage_admin_delete on storage.objects;
+create policy merch_storage_admin_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'merch' and (select public.is_merch_admin()));
+create policy merch_storage_admin_update on storage.objects for update to authenticated
+  using (bucket_id = 'merch' and (select public.is_merch_admin()));
+create policy merch_storage_admin_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'merch' and (select public.is_merch_admin()));
+
+-- Чернетки товарів з макетів (приховані, ціна 0). Відредагуйте в адмінці і ввімкніть «Показувати».
+insert into public.merch_products (title, description, category, price, sizes, images, active, sort)
+select * from (values
+  ('Худі «Проект табір»', 'Чорне худі з кабанчиком і написом Project Camp.', 'Одяг', 0, array['XS','S','M','L','XL','XXL'], array['img/seed/hoodie-black.webp'], false, 1),
+  ('Футболка ніжно-фіолетова', 'Футболка з крилатим кабаном Project Camp.', 'Одяг', 0, array['XS','S','M','L','XL'], array['img/seed/tee-lilac.webp'], false, 2),
+  ('Футболка Project Camp', 'Чорна футболка з червоним логотипом.', 'Одяг', 0, array['XS','S','M','L','XL','XXL'], array['img/seed/tee-black.webp'], false, 3),
+  ('Осінній мерч', 'Кабан і напис «проект табір».', 'Одяг', 0, array['S','M','L','XL'], array['img/seed/autumn.webp'], false, 4),
+  ('Пляшка 500 мл «Кабанча весна»', 'Пляшка для води з весняним кабанчиком.', 'Аксесуари', 0, array[]::text[], array['img/seed/bottle.webp'], false, 5),
+  ('Попсокет', 'Попсокет з кабаном у квітах.', 'Аксесуари', 0, array[]::text[], array['img/seed/popsocket.webp'], false, 6)
+) v(title, description, category, price, sizes, images, active, sort)
+where not exists (select 1 from public.merch_products);

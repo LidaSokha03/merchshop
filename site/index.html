@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мерч Проект табору</title>
+<meta name="description" content="Мерчшоп Проект табору: футболки, худі, пляшки та наліпки з кабанчиками, намальованими в таборі.">
+<link rel="icon" href="img/boar-head.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#top"><img src="img/boar-head.webp" alt=""><span>Мерч Проект табору</span></a>
+  <span class="sp"></span>
+  <button class="btn" id="cartBtn" type="button">Кошик <span class="count" id="cartCount">0</span></button>
+</div></header>
+
+<main id="top">
+  <section class="hero band"><div class="wrap">
+    <div>
+      <h1>Мерч Проект табору</h1>
+      <p>Футболки, худі та дрібнички з кабанчиками, яких малюють у таборі. Обирай, замовляй, а ми зв'яжемося щодо оплати й доставки.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <a class="btn" href="#shop">До товарів</a>
+        <div class="tags"><span class="tag">Самовивіз</span><span class="tag">Нова пошта</span></div>
+      </div>
+    </div>
+    <div class="art">
+      <img class="logo" src="img/logo.webp" alt="Кабан і напис «Проект табір має намір»">
+      <img class="st s1" src="img/stars2.webp" alt="">
+      <img class="st s2" src="img/heart.webp" alt="">
+    </div>
+  </div></section>
+
+  <section class="band" id="shop"><div class="wrap">
+    <h2 style="font-size:clamp(40px,5vw,52px);margin-bottom:14px">Що є в наявності</h2>
+    <div class="cats" id="cats"></div>
+    <div class="grid" id="grid" aria-live="polite"><p class="note">Завантажуємо товари…</p></div>
+  </div></section>
+</main>
+
+<footer class="site band"><div class="wrap">
+  <div style="display:flex;align-items:center;gap:14px"><img src="img/flower-boar.webp" alt=""><div><b class="hand" style="font-size:32px">Проект табір</b><div class="note" style="color:#1E1916">Мерч створено командою ГО «Проект».</div></div></div>
+  <a class="btn ghost" href="#top" style="color:#1E1916;border-color:#1E1916">Нагору</a>
+</div></footer>
+
+<div class="scrim" id="scrim"></div>
+
+<div class="modal" id="pmodal" role="dialog" aria-modal="true" aria-labelledby="pTitle"></div>
+
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" aria-hidden="true">
+  <header><h2 id="dTitle">Кошик</h2><button class="x" type="button" data-close aria-label="Закрити">×</button></header>
+  <div class="scroll" id="dBody"></div>
+  <footer id="dFoot"></footer>
+</aside>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="supabase.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="shop.js"></script>
+</body>
+</html>

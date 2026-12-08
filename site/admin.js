@@ -1,0 +1,323 @@
+{
+const { sb, ready, esc, img, money, $, $$, toast, C } = window.M;
+const app = $('#app');
+const SIZE_PRESETS = ['XS','S','M','L','XL','XXL','3XL','One size'];
+const STATUSES = { new:'Нове', confirmed:'Підтверджено', paid:'Оплачено', sent:'Відправлено', done:'Виконано', cancelled:'Скасовано' };
+let tab = 'products', products = [], orders = [], ofilter = 'active', me = null, ed = null;
+
+if (!ready) {
+  app.innerHTML = `<div class="login"><img src="img/proj-kemp.webp" alt=""><h1>База не підключена</h1><p>Впиши Project URL і publishable key у файл <b>config.js</b>, а потім онови сторінку.</p></div>`;
+} else init();
+
+async function init(){
+  const { data: { session } } = await sb.auth.getSession();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
+  if (!session) return loginView();
+  me = session.user;
+  const { data: isAdmin, error } = await sb.rpc('is_merch_admin');
+  $('#logout').hidden = false;
+  if (error) { app.innerHTML = `<div class="login"><h1>Помилка</h1><p>${esc(error.message)}</p><p class="note">Перевір, чи виконано SQL-файл у Supabase.</p></div>`; return; }
+  if (!isAdmin) { app.innerHTML = `<div class="login"><img src="img/pink-boar.webp" alt=""><h1>Ще не адмін</h1><p>Ти увійшла як <b>${esc(me.email)}</b>. Попроси когось з адмінів додати цей email у розділі «Адміни».</p></div>`; return; }
+  shell();
+}
+$('#logout').addEventListener('click', () => sb.auth.signOut());
+
+/* ---------- login ---------- */
+function loginView(mode = 'in'){
+  app.innerHTML = `
+    <form class="login form" id="lf" novalidate>
+      <img src="img/boar-flowers.webp" alt="">
+      <h1>${mode === 'in' ? 'Вхід в адмінку' : 'Реєстрація'}</h1>
+      <label>Email<input name="email" type="email" autocomplete="email" required></label>
+      <label>Пароль<input name="password" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="6" required></label>
+      ${mode === 'up' ? '<p class="note">Перша людина, яка зареєструється, автоматично стає адміном. Інших адмінів потім додають у розділі «Адміни».</p>' : ''}
+      <div class="err" id="lerr"></div>
+      <button class="btn alt" type="submit">${mode === 'in' ? 'Увійти' : 'Зареєструватися'}</button>
+      <button class="link" type="button" id="swap">${mode === 'in' ? 'Ще немає акаунта? Зареєструватися' : 'Вже є акаунт? Увійти'}</button>
+    </form>`;
+  $('#swap').onclick = () => loginView(mode === 'in' ? 'up' : 'in');
+  $('#lf').onsubmit = async e => {
+    e.preventDefault();
+    const { email, password } = Object.fromEntries(new FormData(e.target));
+    const err = $('#lerr'); err.textContent = '';
+    if (!email || password.length < 6) { err.textContent = 'Email і пароль від 6 символів'; return; }
+    const fn = mode === 'in' ? sb.auth.signInWithPassword({ email, password }) : sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split('#')[0] } });
+    const { data, error } = await fn;
+    if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Невірний email або пароль' : error.message; return; }
+    if (mode === 'up' && !data.session) { app.innerHTML = `<div class="login"><img src="img/heart.webp" alt=""><h1>Перевір пошту</h1><p>Ми надіслали лист на <b>${esc(email)}</b>. Підтверди адресу і повертайся сюди, щоб увійти.</p></div>`; return; }
+    location.reload();
+  };
+}
+
+/* ---------- shell ---------- */
+function shell(){
+  app.innerHTML = `<div class="adm">
+    <div class="tabs" role="tablist">
+      <button class="chip" data-tab="products" type="button">Товари</button>
+      <button class="chip" data-tab="orders" type="button">Замовлення <span class="count" id="newCount" hidden></span></button>
+      <button class="chip" data-tab="admins" type="button">Адміни</button>
+    </div>
+    <div id="view"></div></div>`;
+  $$('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
+  const h = location.hash.slice(1);
+  show(['products','orders','admins'].includes(h) ? h : 'products');
+  refreshNew();
+}
+function show(t){
+  tab = t; history.replaceState(null, '', '#' + t);
+  $$('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === t));
+  ({ products: loadProducts, orders: loadOrders, admins: loadAdmins })[t]();
+}
+async function refreshNew(){
+  const { count } = await sb.from('merch_orders').select('id', { count: 'exact', head: true }).eq('status', 'new');
+  const c = $('#newCount'); if (c) { c.hidden = !count; c.textContent = count || ''; }
+}
+
+/* ---------- products ---------- */
+async function loadProducts(){
+  const v = $('#view'); v.innerHTML = '<p class="note">Завантаження…</p>';
+  const { data, error } = await sb.from('merch_products').select('*').order('sort').order('created_at', { ascending: false });
+  if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  products = data;
+  v.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <h1 style="font-size:46px">Товари <span class="note" style="font-family:'PT Sans';font-size:16px">${products.filter(p => p.active).length} у магазині з ${products.length}</span></h1>
+      <button class="btn alt" type="button" id="addP">+ Новий товар</button>
+    </div>
+    <div class="rows">${products.length ? products.map(p => `
+      <div class="row">
+        <img src="${esc(img(p.images?.[0]))}" alt="">
+        <div><div class="t">${esc(p.title)}</div>
+          <div class="s">${esc(p.category)} · ${p.sizes?.length ? esc(p.sizes.join(', ')) : 'без розміру'} · ${p.images?.length || 0} фото</div>
+          <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><span class="pill ${p.active ? 'on' : 'off'}">${p.active ? 'У магазині' : 'Приховано'}</span>${p.sold_out ? '<span class="pill">Немає в наявності</span>' : ''}</div></div>
+        <span class="price">${money(p.price)}</span>
+        <button class="btn ghost small" type="button" data-edit="${esc(p.id)}">Редагувати</button>
+      </div>`).join('') : `<div class="empty"><img src="img/proj-kemp.webp" alt=""><b>Ще немає товарів</b><span class="note">Додай перший товар кнопкою вище.</span></div>`}</div>`;
+  $('#addP').onclick = () => editor(null);
+  $$('[data-edit]').forEach(b => b.onclick = () => editor(products.find(p => p.id === b.dataset.edit)));
+}
+
+function editor(p){
+  ed = {
+    id: p?.id || null,
+    images: (p?.images || []).map(path => ({ path })),
+    removed: [],
+    sizes: [...(p?.sizes || [])]
+  };
+  const cats = [...new Set(products.map(x => x.category).filter(Boolean).concat(['Одяг', 'Аксесуари', 'Наліпки']))];
+  $('#emodal').innerHTML = `
+    <button class="x" type="button" data-close aria-label="Закрити">×</button>
+    <form class="editor form" id="ef" style="padding:clamp(18px,3vw,32px)" novalidate>
+      <h2 id="eTitle" style="font-size:44px">${p ? 'Редагувати товар' : 'Новий товар'}</h2>
+      <label>Назва<input name="title" required maxlength="120" value="${esc(p?.title)}" placeholder="Худі «Проект табір»"></label>
+      <div class="two">
+        <label>Ціна, ${esc(C.currency || '₴')}<input name="price" type="number" min="0" step="1" inputmode="numeric" required value="${esc(p?.price ?? '')}"></label>
+        <label>Категорія<input name="category" list="catlist" value="${esc(p?.category || 'Одяг')}"><datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      </div>
+      <label>Опис<textarea name="description" placeholder="Матеріал, посадка, принт">${esc(p?.description)}</textarea></label>
+      <div><div class="lbl">Розміри <span class="note">(нічого не обрано = товар без розміру)</span></div>
+        <div class="sizechips" id="sizes"></div></div>
+      <div><div class="lbl">Фото <span class="note">(перше фото — обкладинка; стрілками можна міняти порядок)</span></div>
+        <div class="photos" id="photos"></div>
+        <input type="file" id="files" accept="image/*" multiple hidden></div>
+      <div class="two">
+        <label class="switch"><input type="checkbox" name="active" ${p?.active ? 'checked' : ''}>Показувати в магазині</label>
+        <label class="switch"><input type="checkbox" name="sold_out" ${p?.sold_out ? 'checked' : ''}>Немає в наявності</label>
+      </div>
+      <label style="max-width:200px">Порядок у списку<input name="sort" type="number" step="1" value="${esc(p?.sort ?? 0)}"></label>
+      <div class="err" id="eerr"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between">
+        <button class="btn alt" type="submit" id="saveBtn">Зберегти</button>
+        ${p ? '<button class="btn ghost" type="button" id="delBtn">Видалити товар</button>' : ''}
+      </div>
+    </form>`;
+  drawSizes(); drawPhotos();
+  $('#scrim').classList.add('on'); $('#emodal').classList.add('on'); document.body.style.overflow = 'hidden';
+  $('input[name=title]', $('#emodal')).focus();
+  $('#files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  $('#ef').onsubmit = e => { e.preventDefault(); save(e.target); };
+  const del = $('#delBtn');
+  if (del) del.onclick = async () => {
+    if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Точно видалити? Натисни ще раз'; return; }
+    del.disabled = true;
+    const { error } = await sb.from('merch_products').delete().eq('id', ed.id);
+    if (error) { $('#eerr').textContent = error.message; del.disabled = false; return; }
+    const paths = ed.images.filter(i => i.path && !/^(https?:|img\/)/.test(i.path)).map(i => i.path).concat(ed.removed);
+    if (paths.length) await sb.storage.from(C.bucket).remove(paths);
+    closeEd(); toast('Товар видалено'); loadProducts();
+  };
+}
+
+function drawSizes(){
+  const all = [...new Set(SIZE_PRESETS.concat(ed.sizes))];
+  $('#sizes').innerHTML = all.map(s => `<button type="button" aria-pressed="${ed.sizes.includes(s)}" data-s="${esc(s)}">${esc(s)}</button>`).join('')
+    + `<input id="customSize" placeholder="Свій розмір" maxlength="20"><button type="button" id="addSize">Додати</button>`;
+  $$('#sizes [data-s]').forEach(b => b.onclick = () => {
+    const s = b.dataset.s;
+    ed.sizes = ed.sizes.includes(s) ? ed.sizes.filter(x => x !== s) : all.filter(x => x === s || ed.sizes.includes(x));
+    drawSizes();
+  });
+  const add = () => { const v = $('#customSize').value.trim(); if (v && !ed.sizes.includes(v)) { ed.sizes.push(v); drawSizes(); } };
+  $('#addSize').onclick = add;
+  $('#customSize').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+}
+
+function drawPhotos(){
+  const n = ed.images.length;
+  $('#photos').innerHTML = ed.images.map((im, i) => `
+    <div class="photo">
+      <img src="${esc(im.preview || img(im.path))}" alt="Фото ${i + 1}">
+      ${i === 0 ? '<span class="cover">Обкладинка</span>' : ''}
+      <div class="bar">
+        <button type="button" data-mv="${i}" data-d="-1" aria-label="Раніше" ${i === 0 ? 'disabled' : ''}>←</button>
+        <button type="button" data-del="${i}" aria-label="Видалити фото">✕</button>
+        <button type="button" data-mv="${i}" data-d="1" aria-label="Пізніше" ${i === n - 1 ? 'disabled' : ''}>→</button>
+      </div>
+    </div>`).join('') + `<div class="drop" id="drop" role="button" tabindex="0">+ Додати фото<br><span class="note">або перетягни сюди</span></div>`;
+  const drop = $('#drop');
+  drop.onclick = () => $('#files').click();
+  drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#files').click(); } };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); };
+  $$('#photos [data-mv]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.mv, j = i + +b.dataset.d; [ed.images[i], ed.images[j]] = [ed.images[j], ed.images[i]]; drawPhotos();
+  });
+  $$('#photos [data-del]').forEach(b => b.onclick = () => {
+    const [im] = ed.images.splice(+b.dataset.del, 1);
+    if (im.path && !/^(https?:|img\/)/.test(im.path)) ed.removed.push(im.path);
+    drawPhotos();
+  });
+}
+
+function addFiles(list){
+  [...list].filter(f => f.type.startsWith('image/')).forEach(file => ed.images.push({ file, preview: URL.createObjectURL(file) }));
+  drawPhotos();
+}
+
+// Зменшує фото до 1600px і стискає в WebP, щоб сайт вантажився швидко
+async function shrink(file){
+  if (file.type === 'image/gif') return { blob: file, ext: 'gif', type: file.type };
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/webp', 0.86));
+    if (blob && blob.type === 'image/webp') return { blob, ext: 'webp', type: 'image/webp' };
+  } catch {}
+  return { blob: file, ext: (file.name.split('.').pop() || 'jpg').toLowerCase(), type: file.type };
+}
+
+async function save(form){
+  const fd = new FormData(form), err = $('#eerr'), btn = $('#saveBtn');
+  const title = fd.get('title').trim(), price = parseInt(fd.get('price'), 10);
+  if (!title) { err.textContent = 'Вкажи назву'; return; }
+  if (!(price >= 0)) { err.textContent = 'Вкажи ціну'; return; }
+  btn.disabled = true; err.textContent = '';
+  const id = ed.id || crypto.randomUUID();
+  try {
+    const paths = [];
+    for (let i = 0; i < ed.images.length; i++) {
+      const im = ed.images[i];
+      if (!im.file) { paths.push(im.path); continue; }
+      btn.textContent = `Завантажуємо фото ${i + 1} з ${ed.images.length}…`;
+      const { blob, ext, type } = await shrink(im.file);
+      const path = `products/${id}/${Date.now()}-${i}.${ext}`;
+      const { error } = await sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000' });
+      if (error) throw error;
+      im.path = path; delete im.file; paths.push(path);
+    }
+    btn.textContent = 'Зберігаємо…';
+    const row = {
+      id, title, price,
+      category: fd.get('category').trim() || 'Інше',
+      description: fd.get('description').trim(),
+      sizes: ed.sizes, images: paths,
+      active: !!fd.get('active'), sold_out: !!fd.get('sold_out'),
+      sort: parseInt(fd.get('sort'), 10) || 0
+    };
+    const { error } = await sb.from('merch_products').upsert(row);
+    if (error) throw error;
+    if (ed.removed.length) await sb.storage.from(C.bucket).remove(ed.removed);
+    closeEd(); toast('Збережено'); loadProducts();
+  } catch (e) {
+    err.textContent = e.message || String(e); btn.disabled = false; btn.textContent = 'Зберегти';
+  }
+}
+
+function closeEd(){ $('#emodal').classList.remove('on'); $('#scrim').classList.remove('on'); document.body.style.overflow = ''; ed = null; }
+document.addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target.id === 'scrim') closeEd(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && ed) closeEd(); });
+
+/* ---------- orders ---------- */
+async function loadOrders(){
+  const v = $('#view'); v.innerHTML = '<p class="note">Завантаження…</p>';
+  const { data, error } = await sb.from('merch_orders').select('*').order('created_at', { ascending: false }).limit(300);
+  if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  orders = data; drawOrders();
+}
+function drawOrders(){
+  const f = { active: o => !['done','cancelled'].includes(o.status), all: () => true, ...Object.fromEntries(Object.keys(STATUSES).map(s => [s, o => o.status === s])) };
+  const list = orders.filter(f[ofilter]);
+  const sum = list.filter(o => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
+  $('#view').innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <h1 style="font-size:46px">Замовлення</h1>
+      <label class="form" style="display:flex;gap:8px;align-items:center;font-weight:700">Показати
+        <select id="of">${[['active','Активні'],['all','Усі'],...Object.entries(STATUSES)].map(([k, t]) => `<option value="${k}" ${k === ofilter ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    </div>
+    <p class="note">${list.length} замовлень на ${money(sum)}</p>
+    <div class="rows">${list.length ? list.map(o => `
+      <div class="order">
+        <div class="hd"><b>№${esc(o.number)} · ${esc(o.name)}</b><span class="pill st-${esc(o.status)}">${esc(STATUSES[o.status] || o.status)}</span></div>
+        <div class="s note">${new Date(o.created_at).toLocaleString('uk-UA', { dateStyle: 'medium', timeStyle: 'short' })}</div>
+        <div><a href="tel:${esc(o.phone.replace(/[^\d+]/g, ''))}">${esc(o.phone)}</a>${o.contact ? ' · ' + esc(o.contact) : ''}<br>${esc(o.delivery)}</div>
+        <ul>${(o.items || []).map(it => `<li>${esc(it.title)}${it.size ? ', ' + esc(it.size) : ''} × ${esc(it.qty)} = ${money(it.qty * it.price)}</li>`).join('')}</ul>
+        ${o.comment ? `<div class="note">«${esc(o.comment)}»</div>` : ''}
+        <div class="price">Разом ${money(o.total)}</div>
+        <div class="acts">
+          <select data-st="${esc(o.id)}" aria-label="Статус">${Object.entries(STATUSES).map(([k, t]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${t}</option>`).join('')}</select>
+          <input class="form" data-note="${esc(o.id)}" value="${esc(o.admin_note)}" placeholder="Нотатка (ТТН, оплата…)" style="flex:1;min-width:180px;min-height:40px;border:2px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--field)">
+        </div>
+      </div>`).join('') : `<div class="empty"><img src="img/stars.webp" alt=""><b>Тут поки порожньо</b></div>`}</div>`;
+  $('#of').onchange = e => { ofilter = e.target.value; drawOrders(); };
+  $$('[data-st]').forEach(s => s.onchange = () => updOrder(s.dataset.st, { status: s.value }, true));
+  $$('[data-note]').forEach(i => i.onchange = () => updOrder(i.dataset.note, { admin_note: i.value }));
+}
+async function updOrder(id, patch, redraw){
+  const { error } = await sb.from('merch_orders').update(patch).eq('id', id);
+  if (error) return toast('Помилка: ' + error.message);
+  Object.assign(orders.find(o => o.id === id), patch); toast('Збережено'); refreshNew();
+  if (redraw) drawOrders();
+}
+
+/* ---------- admins ---------- */
+async function loadAdmins(){
+  const v = $('#view');
+  const { data, error } = await sb.from('merch_admins').select('*').order('created_at');
+  if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  v.innerHTML = `
+    <h1 style="font-size:46px;margin-bottom:6px">Адміни</h1>
+    <p class="note">Щоб додати адміна: людина реєструється на цій сторінці, а ти вписуєш її email нижче.</p>
+    <div class="rows" style="max-width:640px;margin:14px 0">${data.map(a => `
+      <div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(a.email)}</div><div class="s">${a.user_id === me.id ? 'це ти' : 'з ' + new Date(a.created_at).toLocaleDateString('uk-UA')}</div></div>
+      ${a.user_id === me.id ? '' : `<button class="btn ghost small" type="button" data-rm="${esc(a.user_id)}">Прибрати</button>`}</div>`).join('')}</div>
+    <form class="form" id="af" style="max-width:640px;display:flex;flex-wrap:wrap;gap:10px;align-items:end">
+      <label style="flex:1;min-width:220px">Email нового адміна<input name="email" type="email" required></label>
+      <button class="btn alt" type="submit">Додати</button>
+    </form>`;
+  $('#af').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.rpc('merch_add_admin', { p_email: new FormData(e.target).get('email') });
+    if (error) return toast(error.message);
+    toast('Адміна додано'); loadAdmins();
+  };
+  $$('[data-rm]').forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно?'; return; }
+    const { error } = await sb.rpc('merch_remove_admin', { p_user: b.dataset.rm });
+    if (error) return toast(error.message);
+    loadAdmins();
+  });
+}
+}
