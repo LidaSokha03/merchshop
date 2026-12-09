@@ -279,3 +279,9 @@ span.st-new{background:var(--blue);border-color:var(--blue);color:#fff}span.st-c
 
 /* фото з білим фоном зливаються з сірими плитками */
 .tile img,.card .ph img,.slides img,.thumbs img,.line img,.row img,.photo img{mix-blend-mode:multiply}
+.badge.few{background:var(--blue)}
+.sizes button:disabled{color:var(--soft);background:var(--card);border-color:transparent;text-decoration:line-through;cursor:not-allowed}
+.stockline{margin:-8px 0 0;font-size:13px;color:var(--blue);font-weight:500;min-height:1em}
+.stockgrid{display:flex;flex-wrap:wrap;gap:10px}
+.stockgrid label{display:grid;gap:4px;width:92px}
+.stockgrid input{min-height:42px}

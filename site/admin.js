@@ -89,6 +89,7 @@ async function loadProducts(){
         <img src="${esc(img(p.images?.[0]))}" alt="">
         <div><div class="t">${esc(p.title)}</div>
           <div class="s">${esc(p.category)} · ${p.sizes?.length ? esc(p.sizes.join(', ')) : 'без розміру'} · ${p.images?.length || 0} фото</div>
+          ${p.stock ? `<div class="s">Залишок: ${Object.entries(p.stock).map(([k, v]) => (k ? esc(k) + ' — ' : '') + esc(v)).join(' · ')}</div>` : ''}
           <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><span class="pill ${p.active ? 'on' : 'off'}">${p.active ? 'У магазині' : 'Приховано'}</span>${p.sold_out ? '<span class="pill">Немає в наявності</span>' : ''}</div></div>
         <span class="price">${money(p.price)}</span>
         <button class="btn ghost small" type="button" data-edit="${esc(p.id)}">Редагувати</button>
@@ -102,7 +103,9 @@ function editor(p){
     id: p?.id || null,
     images: (p?.images || []).map(path => ({ path })),
     removed: [],
-    sizes: [...(p?.sizes || [])]
+    sizes: [...(p?.sizes || [])],
+    stock: p?.stock && typeof p.stock === 'object' ? { ...p.stock } : null,
+    hadStock: !!p?.stock
   };
   const cats = [...new Set(products.map(x => x.category).filter(Boolean).concat(['Одяг', 'Аксесуари', 'Наліпки']))];
   $('#emodal').innerHTML = `
@@ -117,6 +120,9 @@ function editor(p){
       <label>Опис<textarea name="description" placeholder="Матеріал, посадка, принт">${esc(p?.description)}</textarea></label>
       <div><div class="lbl">Розміри <span class="note">(нічого не обрано = товар без розміру)</span></div>
         <div class="sizechips" id="sizes"></div></div>
+      <div><div class="lbl">Скільки є, шт. <span class="note">(після кожного замовлення стає менше саме; при скасуванні замовлення повертається)</span></div>
+        <label class="switch" style="margin-bottom:10px"><input type="checkbox" id="trackStock" ${ed.stock ? 'checked' : ''}>Рахувати залишок</label>
+        <div class="stockgrid" id="stock"></div></div>
       <div><div class="lbl">Фото <span class="note">(перше фото — обкладинка; стрілками можна міняти порядок)</span></div>
         <div class="photos" id="photos"></div>
         <input type="file" id="files" accept="image/*" multiple hidden></div>
@@ -132,6 +138,7 @@ function editor(p){
       </div>
     </form>`;
   drawSizes(); drawPhotos();
+  $('#trackStock').onchange = e => { ed.stock = e.target.checked ? (ed.stock || {}) : null; drawStock(); };
   $('#scrim').classList.add('on'); $('#emodal').classList.add('on'); document.body.style.overflow = 'hidden';
   $('input[name=title]', $('#emodal')).focus();
   $('#files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
@@ -160,6 +167,15 @@ function drawSizes(){
   const add = () => { const v = $('#customSize').value.trim(); if (v && !ed.sizes.includes(v)) { ed.sizes.push(v); drawSizes(); } };
   $('#addSize').onclick = add;
   $('#customSize').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  drawStock();
+}
+
+function drawStock(){
+  const box = $('#stock'); if (!box) return;
+  if (!ed.stock) { box.innerHTML = '<span class="note">Не рахується: товар можна замовляти без обмежень.</span>'; return; }
+  const keys = ed.sizes.length ? ed.sizes : [''];
+  box.innerHTML = keys.map(k => `<label>${k ? esc(k) : 'Штук'}<input type="number" min="0" step="1" inputmode="numeric" data-st="${esc(k)}" value="${esc(ed.stock[k] ?? '')}" placeholder="0"></label>`).join('');
+  $$('#stock [data-st]').forEach(i => i.oninput = () => { ed.stock[i.dataset.st] = i.value === '' ? '' : Math.max(0, parseInt(i.value, 10) || 0); });
 }
 
 function drawPhotos(){
@@ -235,9 +251,11 @@ async function save(form){
       category: fd.get('category').trim() || 'Інше',
       description: fd.get('description').trim(),
       sizes: ed.sizes, images: paths,
+      stock: ed.stock ? Object.fromEntries((ed.sizes.length ? ed.sizes : ['']).map(k => [k, Math.max(0, parseInt(ed.stock[k], 10) || 0)])) : null,
       active: !!fd.get('active'), sold_out: !!fd.get('sold_out'),
       sort: parseInt(fd.get('sort'), 10) || 0
     };
+    if (row.stock === null && !ed.hadStock) delete row.stock; // працює і до запуску stock.sql
     const { error } = await sb.from('merch_products').upsert(row);
     if (error) throw error;
     if (ed.removed.length) await sb.storage.from(C.bucket).remove(ed.removed);

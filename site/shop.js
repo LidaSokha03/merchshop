@@ -7,7 +7,7 @@ const DEMO = [
   { id:'d1', title:'Худі «Три кабани»', description:'Чорне худі з трьома кабанами.', category:'Худі', price:1400, sizes:['S','M','L','XL'], images:['img/merch/hoodie-boars.webp'] },
   { id:'d2', title:'Худі «Project»', description:'Чорне худі з білим написом Project і кабаном.', category:'Худі', price:1400, sizes:['S','M','L','XL'], images:['img/merch/hoodie-project.webp'] },
   { id:'d3', title:'Худі «Project» червоне', description:'Чорне худі з червоним написом і лісовими кабанчиками.', category:'Худі', price:1400, sizes:['S','M','L','XL'], images:['img/merch/hoodie-red.webp'] },
-  { id:'d4', title:'Реглан «Проект табір»', description:'Молочний реглан із зеленими рукавами.', category:'Футболки', price:650, sizes:['XS','S','M','L','XL'], images:['img/merch/raglan.webp'] },
+  { id:'d4', title:'Реглан «Проект табір»', description:'Молочний реглан із зеленими рукавами.', category:'Футболки', price:650, sizes:['XS','S','M','L','XL'], images:['img/merch/raglan.webp'], stock:{ XS:0, S:2, M:1, L:0, XL:3 } },
   { id:'d5', title:'Футболка Project Camp чорна', description:'Чорна футболка з жовтим кабаном.', category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-black.webp'] },
   { id:'d6', title:'Футболка «проект табір»', description:'Блакитна футболка з яскравим кабаном.', category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-blue.webp'] },
   { id:'d7', title:'Футболка «Хей, кабанчику!»', description:"М'ятна футболка зі списком справ на літо.", category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-mint.webp'] },
@@ -19,6 +19,12 @@ const DEMO = [
 const pad = n => String(n).padStart(2, '0');
 const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? b : c; };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Залишок: stock = null → не рахується; {"S":3} → по розмірах; {"":5} → без розміру
+const tracked = p => p.stock && typeof p.stock === 'object';
+const left = (p, size) => tracked(p) ? Math.max(0, +(p.stock[size || ''] ?? 0) || 0) : 99;
+const leftAll = p => tracked(p) ? ((p.sizes || []).length ? p.sizes : ['']).reduce((s, z) => s + left(p, z), 0) : 99;
+const isOut = p => p.sold_out || leftAll(p) <= 0;
+const inCart = (id, size) => cart.filter(l => l.id === id && l.size === size).reduce((s, l) => s + l.qty, 0);
 
 async function load(){
   if (!ready) { products = DEMO; render(); toast('Демо-режим: база ще не підключена'); return; }
@@ -26,7 +32,7 @@ async function load(){
     .order('sort', { ascending: true }).order('created_at', { ascending: false });
   if (error) { $('#grid').innerHTML = `<div class="empty"><b>Не вдалося завантажити товари.</b><span class="note">${esc(error.message)}</span><button class="btn" onclick="location.reload()">Спробувати ще</button></div>`; return; }
   products = data;
-  cart = cart.filter(l => products.some(p => p.id === l.id && !p.sold_out));
+  cart = cart.filter(l => { const p = products.find(p => p.id === l.id); if (!p || isOut(p) || left(p, l.size) <= 0) return false; l.qty = Math.min(l.qty, left(p, l.size)); return true; });
   saveCart(); render();
 }
 
@@ -51,13 +57,15 @@ function renderGrid(){
   $('#grid').innerHTML = list.length ? list.map(p => {
     const pics = p.images || [];
     const multi = (p.sizes || []).length > 1;
+    const out = isOut(p), n = leftAll(p);
+    const few = !out && tracked(p) && n <= 5;
     return `
-    <div class="card${p.sold_out ? ' is-sold' : ''}" data-id="${esc(p.id)}">
+    <div class="card${out ? ' is-sold' : ''}" data-id="${esc(p.id)}">
       <div class="ph">
         <img loading="lazy" src="${esc(img(pics[0]))}" alt="">
         ${pics[1] ? `<img class="alt" loading="lazy" src="${esc(img(pics[1]))}" alt="">` : ''}
-        ${p.sold_out ? '<span class="badge">Немає</span>' : ''}
-        ${p.sold_out ? '' : `<button class="quick" type="button" data-quick="${esc(p.id)}">${multi ? 'Обрати розмір' : '+ У кошик'}</button>`}
+        ${out ? '<span class="badge">Немає</span>' : few ? `<span class="badge few">Залишилось ${n}</span>` : ''}
+        ${out ? '' : `<button class="quick" type="button" data-quick="${esc(p.id)}">${multi ? 'Обрати розмір' : '+ У кошик'}</button>`}
       </div>
       <button class="info" type="button" data-open="${esc(p.id)}">
         <span class="t">${esc(p.title)}</span><span class="price">${money(p.price)}</span>
@@ -70,13 +78,16 @@ function renderGrid(){
 
 function quickAdd(id){
   const p = products.find(x => x.id === id); if (!p) return;
-  if (p.sold_out) { toast('Цієї речі зараз немає'); return; }
+  if (isOut(p)) { toast('Цієї речі зараз немає'); return; }
   if ((p.sizes || []).length > 1) { openProduct(id, 'Обери розмір'); return; }
   addLine(p, p.sizes?.[0] || '', 1);
 }
 function addLine(p, size, qty){
+  const room = Math.min(20, left(p, size)) - inCart(p.id, size);
+  if (room <= 0) { toast(left(p, size) ? `Більше немає: усі ${left(p, size)} шт. уже в кошику` : 'Цього розміру вже немає'); return; }
+  if (qty > room) qty = room;
   const ex = cart.find(l => l.id === p.id && l.size === size);
-  if (ex) ex.qty = Math.min(20, ex.qty + qty); else cart.push({ id: p.id, size, qty });
+  if (ex) ex.qty += qty; else cart.push({ id: p.id, size, qty });
   saveCart(); toast(`${p.title}${size ? ', ' + size : ''} у кошику`);
   const b = $('#cartBtn'); b.classList.add('hot'); setTimeout(() => b.classList.remove('hot'), 500);
 }
@@ -85,7 +96,8 @@ function addLine(p, size, qty){
 function openProduct(id, hint){
   const p = products.find(x => x.id === id); if (!p) return;
   const idx = products.indexOf(p);
-  current = { p, size: (p.sizes || []).length === 1 ? p.sizes[0] : '', qty: 1 };
+  const avail = (p.sizes || []).filter(z => left(p, z) > 0);
+  current = { p, size: (p.sizes || []).length === 1 && avail.length ? p.sizes[0] : '', qty: 1 };
   const pics = (p.images || []).length ? p.images : [null];
   $('#pmodal').innerHTML = `
     <div class="pm">
@@ -101,10 +113,11 @@ function openProduct(id, hint){
         <h2 id="pTitle">${esc(p.title)}</h2>
         <div class="price">${money(p.price)}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
-        ${(p.sizes || []).length ? `<div><div class="lbl">Розмір</div><div class="sizes" id="sizes">${p.sizes.map(s => `<button type="button" aria-pressed="${s === current.size}" data-size="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
+        ${(p.sizes || []).length ? `<div><div class="lbl">Розмір</div><div class="sizes" id="sizes">${p.sizes.map(s => `<button type="button" aria-pressed="${s === current.size}" data-size="${esc(s)}" ${left(p, s) <= 0 ? 'disabled title="Немає"' : ''}>${esc(s)}</button>`).join('')}</div></div>` : ''}
+        <p class="stockline" id="stockline">${stockText(p, current.size)}</p>
         <div><div class="lbl">Кількість</div><div class="qty"><button type="button" data-q="-1" aria-label="Менше">−</button><span id="qv">1</span><button type="button" data-q="1" aria-label="Більше">+</button></div></div>
         <div class="err" id="perr">${esc(hint || '')}</div>
-        <button class="btn" type="button" id="addBtn" ${p.sold_out ? 'disabled' : ''}>${p.sold_out ? 'Немає в наявності' : 'Покласти в кошик'}</button>
+        <button class="btn" type="button" id="addBtn" ${isOut(p) ? 'disabled' : ''}>${isOut(p) ? 'Немає в наявності' : 'Покласти в кошик'}</button>
       </div>
     </div>`;
   if (!$('#pmodal').classList.contains('on')) open('#pmodal');
@@ -112,12 +125,20 @@ function openProduct(id, hint){
   sl.addEventListener('scroll', () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); $('#cap').textContent = `${i + 1} / ${pics.length}`; $$('.thumbs button').forEach((b, k) => b.classList.toggle('on', k === i)); }, { passive: true });
 }
 
+function stockText(p, size){
+  if (!tracked(p) || isOut(p)) return '';
+  if ((p.sizes || []).length && !size) return '';
+  const n = left(p, size);
+  return n <= 0 ? 'Цього розміру немає' : `Залишилось ${n} шт.`;
+}
+function maxQty(){ return Math.max(1, Math.min(20, left(current.p, current.size) - inCart(current.p.id, current.size))); }
+
 function slide(d){ const sl = $('#slides'); if (sl) sl.scrollBy({ left: d * sl.clientWidth, behavior: 'smooth' }); }
 
 $('#pmodal').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t || !current) return;
-  if (t.dataset.size !== undefined) { current.size = t.dataset.size; $$('#sizes button').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#perr').textContent = ''; }
-  else if (t.dataset.q) { current.qty = Math.max(1, Math.min(20, current.qty + +t.dataset.q)); $('#qv').textContent = current.qty; }
+  if (t.dataset.size !== undefined) { current.size = t.dataset.size; $$('#sizes button').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#perr').textContent = ''; $('#stockline').textContent = stockText(current.p, current.size); current.qty = Math.min(current.qty, maxQty()); $('#qv').textContent = current.qty; }
+  else if (t.dataset.q) { current.qty = Math.max(1, Math.min(maxQty(), current.qty + +t.dataset.q)); $('#qv').textContent = current.qty; }
   else if (t.dataset.step) slide(+t.dataset.step);
   else if (t.dataset.th) { const sl = $('#slides'); sl.scrollTo({ left: +t.dataset.th * sl.clientWidth, behavior: 'smooth' }); }
   else if (t.dataset.pp) { const i = products.indexOf(current.p), n = products.length; openProduct(products[(i + +t.dataset.pp + n) % n].id); }
@@ -181,10 +202,11 @@ async function submitOrder(form){
   if (!ready) num = 'ДЕМО';
   else {
     const { data, error } = await sb.rpc('merch_place_order', { p_name: fd.name, p_phone: fd.phone, p_contact: fd.contact, p_delivery: delivery, p_comment: fd.comment, p_items: items });
-    if (error) { err.textContent = error.message; btn.disabled = false; btn.textContent = 'Підтвердити замовлення'; return; }
+    if (error) { err.textContent = error.message; btn.disabled = false; btn.textContent = 'Підтвердити замовлення'; load(); return; }
     num = data;
   }
   cart = []; saveCart(); step = 'done';
+  if (ready) load();
   $('#dBody').innerHTML = `<div class="done"><img src="img/boar-flowers.webp" alt=""><h3>Дякуємо!</h3><p>Замовлення <b>№${esc(num)}</b> прийнято.</p><p class="note">${esc(C.contactNote || '')}</p></div>`;
   $('#dFoot').innerHTML = `<button class="btn" type="button" data-close>Готово</button>`;
 }
@@ -192,7 +214,7 @@ async function submitOrder(form){
 $('#drawer').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.rm !== undefined) { cart.splice(+t.dataset.rm, 1); saveCart(); drawCart(); }
-  else if (t.dataset.cq !== undefined) { const l = cart[+t.dataset.cq]; l.qty = Math.max(1, Math.min(20, l.qty + +t.dataset.d)); saveCart(); drawCart(); }
+  else if (t.dataset.cq !== undefined) { const l = cart[+t.dataset.cq]; const p = products.find(x => x.id === l.id); const mx = Math.min(20, p ? left(p, l.size) : 20); if (+t.dataset.d > 0 && l.qty >= mx) toast(`Залишилось лише ${mx} шт.`); l.qty = Math.max(1, Math.min(mx, l.qty + +t.dataset.d)); saveCart(); drawCart(); }
   else if (t.id === 'toCheckout') { step = 'form'; drawCart(); }
   else if (t.id === 'backCart') { step = 'cart'; drawCart(); }
 });
