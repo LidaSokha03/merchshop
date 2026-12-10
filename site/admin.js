@@ -3,6 +3,7 @@ const { sb, ready, esc, img, money, $, $$, toast, C } = window.M;
 const app = $('#app');
 const SIZE_PRESETS = ['XS','S','M','L','XL','XXL','3XL','One size'];
 const STATUSES = { new:'Нове', confirmed:'Підтверджено', paid:'Оплачено', sent:'Відправлено', done:'Виконано', cancelled:'Скасовано' };
+const recovering = /type=recovery/.test(location.hash);
 let tab = 'products', products = [], orders = [], ofilter = 'active', me = null, ed = null;
 
 if (!ready) {
@@ -11,7 +12,8 @@ if (!ready) {
 
 async function init(){
   const { data: { session } } = await sb.auth.getSession();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); if (ev === 'PASSWORD_RECOVERY') newPasswordView(); });
+  if (recovering && session) return newPasswordView();
   if (!session) return loginView();
   me = session.user;
   const { data: isAdmin, error } = await sb.rpc('is_merch_admin');
@@ -34,8 +36,10 @@ function loginView(mode = 'in'){
       <div class="err" id="lerr"></div>
       <button class="btn alt" type="submit">${mode === 'in' ? 'Увійти' : 'Зареєструватися'}</button>
       <button class="link" type="button" id="swap">${mode === 'in' ? 'Ще немає акаунта? Зареєструватися' : 'Вже є акаунт? Увійти'}</button>
+      ${mode === 'in' ? '<button class="link" type="button" id="forgot">Забула пароль?</button>' : ''}
     </form>`;
   $('#swap').onclick = () => loginView(mode === 'in' ? 'up' : 'in');
+  if ($('#forgot')) $('#forgot').onclick = resetView;
   $('#lf').onsubmit = async e => {
     e.preventDefault();
     const { email, password } = Object.fromEntries(new FormData(e.target));
@@ -46,6 +50,49 @@ function loginView(mode = 'in'){
     if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'Невірний email або пароль' : error.message; return; }
     if (mode === 'up' && !data.session) { app.innerHTML = `<div class="login"><img src="img/heart.webp" alt=""><h1>Перевір пошту</h1><p>Ми надіслали лист на <b>${esc(email)}</b>. Підтверди адресу і повертайся сюди, щоб увійти.</p></div>`; return; }
     location.reload();
+  };
+}
+
+function resetView(){
+  app.innerHTML = `
+    <form class="login form" id="rf" novalidate>
+      <img src="img/heart.webp" alt="">
+      <h1>Новий пароль</h1>
+      <p class="note">Впиши email від адмінки. Ми надішлемо лист з посиланням, де можна задати новий пароль.</p>
+      <label>Email<input name="email" type="email" autocomplete="email" required></label>
+      <div class="err" id="rerr"></div>
+      <button class="btn alt" type="submit">Надіслати лист</button>
+      <button class="link" type="button" id="back">Назад до входу</button>
+    </form>`;
+  $('#back').onclick = () => loginView();
+  $('#rf').onsubmit = async e => {
+    e.preventDefault();
+    const email = new FormData(e.target).get('email').trim();
+    if (!email) { $('#rerr').textContent = 'Впиши email'; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] });
+    if (error) { $('#rerr').textContent = error.message; return; }
+    app.innerHTML = `<div class="login"><img src="img/heart.webp" alt=""><h1>Перевір пошту</h1><p>Якщо <b>${esc(email)}</b> є серед акаунтів, туди прийде лист. Відкрий посилання з листа, і тут з'явиться поле для нового пароля.</p></div>`;
+  };
+}
+
+function newPasswordView(){
+  $('#logout').hidden = true;
+  app.innerHTML = `
+    <form class="login form" id="nf" novalidate>
+      <img src="img/heart.webp" alt="">
+      <h1>Задай новий пароль</h1>
+      <label>Новий пароль<input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
+      <div class="err" id="nerr"></div>
+      <button class="btn alt" type="submit">Зберегти пароль</button>
+    </form>`;
+  $('#nf').onsubmit = async e => {
+    e.preventDefault();
+    const password = new FormData(e.target).get('password');
+    if (password.length < 6) { $('#nerr').textContent = 'Пароль від 6 символів'; return; }
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) { $('#nerr').textContent = error.message; return; }
+    history.replaceState(null, '', location.pathname);
+    toast('Пароль змінено'); setTimeout(() => location.reload(), 600);
   };
 }
 
