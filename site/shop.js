@@ -38,14 +38,15 @@ async function load(){
 
 function render(){
   renderGrid(); renderHero();
-  $('#dropInfo').textContent = `Дроп 01 · ${products.length} ${plural(products.length, 'річ', 'речі', 'речей')}`;
+  $('#dropInfo').textContent = `У наявності · ${products.length} ${plural(products.length, 'річ', 'речі', 'речей')}`;
 }
 
 function renderHero(){
-  // Дві речі з різних категорій на головному екрані
-  const withPic = products.filter(p => p.images?.length);
-  const a = withPic[0], b = withPic.find(p => p.category !== a?.category) || withPic[1];
-  [a, b].forEach((p, i) => { if (!p) return; const t = $(`[data-hero="${i}"]`); $(`#h${i}`).src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
+  // Дві речі, яких лишилось найбільше (без обліку залишку — після тих, де він рахується)
+  const rank = p => tracked(p) ? leftAll(p) : -1;
+  const top = products.filter(p => p.images?.length && !isOut(p))
+    .map((p, i) => ({ p, i })).sort((a, b) => rank(b.p) - rank(a.p) || a.i - b.i).map(x => x.p).slice(0, 2);
+  top.forEach((p, i) => { const t = $(`[data-hero="${i}"]`); $(`#h${i}`).src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
 }
 
 function renderGrid(){
