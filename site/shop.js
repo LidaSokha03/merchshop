@@ -101,6 +101,8 @@ function openProduct(id, hint){
   current = { p, size: (p.sizes || []).length === 1 && avail.length ? p.sizes[0] : '', qty: 1 };
   const pics = (p.images || []).length ? p.images : [null];
   $('#pmodal').innerHTML = `
+    <div class="pbar"><span>${esc(p.category || 'Мерч')} · ${pad(idx + 1)}/${pad(products.length)}</span>
+      <div class="arrows"><button type="button" data-pp="-1" aria-label="Попередня річ">←</button><button type="button" data-pp="1" aria-label="Наступна річ">→</button><button class="x" type="button" data-close aria-label="Закрити">×</button></div></div>
     <div class="pm">
       <div class="gal">
         <div class="slides" id="slides">${pics.map((s, i) => `<div><img src="${esc(img(s))}" alt="${esc(p.title)}, фото ${i + 1}"></div>`).join('')}</div>
@@ -109,8 +111,6 @@ function openProduct(id, hint){
       </div>
       ${pics.length > 1 ? `<div class="thumbs">${pics.map((s, i) => `<button type="button" data-th="${i}" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(img(s))}" alt=""></button>`).join('')}</div>` : ''}
       <div class="body">
-        <div class="ctr"><span>${esc(p.category || 'Мерч')} · ${pad(idx + 1)}/${pad(products.length)}</span>
-          <div class="arrows"><button type="button" data-pp="-1" aria-label="Попередня річ">←</button><button type="button" data-pp="1" aria-label="Наступна річ">→</button><button class="x" type="button" data-close aria-label="Закрити">×</button></div></div>
         <h2 id="pTitle">${esc(p.title)}</h2>
         <div class="price">${money(p.price)}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
@@ -122,6 +122,7 @@ function openProduct(id, hint){
       </div>
     </div>`;
   if (!$('#pmodal').classList.contains('on')) open('#pmodal');
+  $('#pmodal').scrollTop = 0;
   const sl = $('#slides');
   sl.addEventListener('scroll', () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); $('#cap').textContent = `${i + 1} / ${pics.length}`; $$('.thumbs button').forEach((b, k) => b.classList.toggle('on', k === i)); }, { passive: true });
 }
@@ -223,7 +224,7 @@ $('#drawer').addEventListener('submit', e => { e.preventDefault(); submitOrder(e
 
 /* ---------- open / close ---------- */
 let lastFocus;
-function open(sel){ lastFocus = document.activeElement; $('#scrim').classList.add('on'); const el = $(sel); el.classList.add('on'); el.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden'; setTimeout(() => el.querySelector('button, input')?.focus(), 30); }
+function open(sel){ lastFocus = document.activeElement; $('#scrim').classList.add('on'); const el = $(sel); el.classList.add('on'); el.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden'; setTimeout(() => el.querySelector('button, input')?.focus({ preventScroll: true }), 30); }
 function closeAll(){ $$('.modal.on, .drawer.on').forEach(el => { el.classList.remove('on'); el.setAttribute('aria-hidden', 'true'); }); $('#scrim').classList.remove('on'); document.body.style.overflow = ''; current = null; lastFocus?.focus?.(); }
 
 document.addEventListener('click', e => {
