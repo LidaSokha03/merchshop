@@ -46,7 +46,7 @@ function renderHero(){
   const rank = p => tracked(p) ? leftAll(p) : -1;
   const top = products.filter(p => p.images?.length && !isOut(p))
     .map((p, i) => ({ p, i })).sort((a, b) => rank(b.p) - rank(a.p) || a.i - b.i).map(x => x.p).slice(0, 2);
-  top.forEach((p, i) => { const t = $(`[data-hero="${i}"]`); $(`#h${i}`).src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
+  top.forEach((p, i) => { const t = $(`[data-hero="${i}"]`), im = $(`#h${i}`); im.onload = () => im.classList.add('on'); im.src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
 }
 
 function renderGrid(){
