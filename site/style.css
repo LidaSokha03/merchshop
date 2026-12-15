@@ -312,7 +312,7 @@ span.st-new{background:var(--blue);border-color:var(--blue);color:#fff}span.st-c
 
 /* про табір */
 .camp{padding:clamp(56px,8vw,120px) var(--pad) 0}
-.camp .wrap{display:grid;gap:clamp(18px,2.4vw,30px);justify-items:start}
+.camp .wrap{max-width:none;display:grid;gap:clamp(18px,2.4vw,30px);justify-items:start}
 .camp-h{font-size:clamp(48px,9vw,150px);font-weight:600;text-transform:uppercase;letter-spacing:-.05em;line-height:.88}
 .camp-sub{margin:0;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;line-height:1.7}
 
