@@ -117,6 +117,10 @@ grant select on public.merch_products to anon, authenticated;
 grant insert, update, delete on public.merch_products to authenticated;
 grant select, update, delete on public.merch_orders to authenticated;
 
+-- Знижка: compare_price — стара ціна до знижки (null = без знижки).
+alter table public.merch_products add column if not exists compare_price integer
+  check (compare_price is null or compare_price >= 0);
+
 -- Залишок: stock = null → не рахується; {"S":3,"M":5} → штук кожного розміру; {"":10} → без розміру.
 alter table public.merch_products add column if not exists stock jsonb;
 

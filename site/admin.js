@@ -138,7 +138,7 @@ async function loadProducts(){
           <div class="s">${esc(p.category)} · ${p.sizes?.length ? esc(p.sizes.join(', ')) : 'без розміру'} · ${p.images?.length || 0} фото</div>
           ${p.stock ? `<div class="s">Залишок: ${Object.entries(p.stock).map(([k, v]) => (k ? esc(k) + ' — ' : '') + esc(v)).join(' · ')}</div>` : ''}
           <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><span class="pill ${p.active ? 'on' : 'off'}">${p.active ? 'У магазині' : 'Приховано'}</span>${p.sold_out ? '<span class="pill">Немає в наявності</span>' : ''}</div></div>
-        <span class="price">${money(p.price)}</span>
+        <span class="price">${p.compare_price > p.price ? `<s class="note">${money(p.compare_price)}</s> ` : ''}${money(p.price)}</span>
         <button class="btn ghost small" type="button" data-edit="${esc(p.id)}">Редагувати</button>
       </div>`).join('') : `<div class="empty"><img src="img/proj-kemp.webp" alt=""><b>Ще немає товарів</b><span class="note">Додай перший товар кнопкою вище.</span></div>`}</div>`;
   $('#addP').onclick = () => editor(null);
@@ -152,8 +152,12 @@ function editor(p){
     removed: [],
     sizes: [...(p?.sizes || [])],
     stock: p?.stock && typeof p.stock === 'object' ? { ...p.stock } : null,
-    hadStock: !!p?.stock
+    hadStock: !!p?.stock,
+    hadSale: p?.compare_price != null
   };
+  const onSale = p?.compare_price != null && p.compare_price > p.price;
+  const regular = onSale ? p.compare_price : p?.price;
+  const pct0 = onSale ? Math.round((1 - p.price / p.compare_price) * 100) : '';
   const cats = [...new Set(products.map(x => x.category).filter(Boolean).concat(['Одяг', 'Аксесуари', 'Наліпки']))];
   $('#emodal').innerHTML = `
     <button class="x" type="button" data-close aria-label="Закрити">×</button>
@@ -161,8 +165,15 @@ function editor(p){
       <h2 id="eTitle" style="font-size:44px">${p ? 'Редагувати товар' : 'Новий товар'}</h2>
       <label>Назва<input name="title" required maxlength="120" value="${esc(p?.title)}" placeholder="Худі «Проект табір»"></label>
       <div class="two">
-        <label>Ціна, ${esc(C.currency || '₴')}<input name="price" type="number" min="0" step="1" inputmode="numeric" required value="${esc(p?.price ?? '')}"></label>
+        <label>Ціна, ${esc(C.currency || '₴')}<input name="price" type="number" min="0" step="1" inputmode="numeric" required value="${esc(regular ?? '')}"></label>
         <label>Категорія<input name="category" list="catlist" value="${esc(p?.category || 'Одяг')}"><datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      </div>
+      <div class="salebox">
+        <label class="switch"><input type="checkbox" id="hasSale" ${onSale ? 'checked' : ''}>Додати знижку</label>
+        <div class="two" id="saleFields" ${onSale ? '' : 'hidden'}>
+          <label>Нова ціна, ${esc(C.currency || '₴')}<input name="sale_price" type="number" min="0" step="1" inputmode="numeric" value="${esc(onSale ? p.price : '')}"></label>
+          <label>Знижка, %<input name="sale_pct" type="number" min="1" max="99" step="1" inputmode="numeric" value="${esc(pct0)}"></label>
+        </div>
       </div>
       <label>Опис<textarea name="description" placeholder="Матеріал, посадка, принт">${esc(p?.description)}</textarea></label>
       <div><div class="lbl">Розміри <span class="note">(нічого не обрано = товар без розміру)</span></div>
@@ -185,6 +196,12 @@ function editor(p){
       </div>
     </form>`;
   drawSizes(); drawPhotos();
+  const fEl = n => $(`input[name=${n}]`, $('#emodal'));
+  const reg = () => parseInt(fEl('price').value, 10);
+  $('#hasSale').onchange = e => { $('#saleFields').hidden = !e.target.checked; if (e.target.checked) fEl('sale_pct').focus(); };
+  fEl('sale_pct').oninput = () => { const k = parseFloat(fEl('sale_pct').value); if (reg() > 0 && k > 0 && k < 100) fEl('sale_price').value = Math.round(reg() * (1 - k / 100)); };
+  fEl('sale_price').oninput = () => { const v = parseInt(fEl('sale_price').value, 10); if (reg() > 0 && v >= 0 && v < reg()) fEl('sale_pct').value = Math.round((1 - v / reg()) * 100); };
+  fEl('price').addEventListener('input', () => { if ($('#hasSale').checked) fEl('sale_pct').oninput(); });
   $('#trackStock').onchange = e => { ed.stock = e.target.checked ? (ed.stock || {}) : null; drawStock(); };
   $('#scrim').classList.add('on'); $('#emodal').classList.add('on'); document.body.style.overflow = 'hidden';
   $('input[name=title]', $('#emodal')).focus();
@@ -291,6 +308,8 @@ async function save(form){
   const title = fd.get('title').trim(), price = parseInt(fd.get('price'), 10);
   if (!title) { err.textContent = 'Вкажи назву'; return; }
   if (!(price >= 0)) { err.textContent = 'Вкажи ціну'; return; }
+  const sale = $('#hasSale').checked, salePrice = parseInt(fd.get('sale_price'), 10);
+  if (sale && !(salePrice >= 0 && salePrice < price)) { err.textContent = 'Нова ціна має бути меншою за звичайну'; return; }
   btn.disabled = true; err.textContent = '';
   const id = ed.id || crypto.randomUUID();
   try {
@@ -307,7 +326,7 @@ async function save(form){
     }
     btn.textContent = 'Зберігаємо…';
     const row = {
-      id, title, price,
+      id, title, price: sale ? salePrice : price, compare_price: sale ? price : null,
       category: fd.get('category').trim() || 'Інше',
       description: fd.get('description').trim(),
       sizes: ed.sizes, images: paths,
@@ -315,7 +334,8 @@ async function save(form){
       active: !!fd.get('active'), sold_out: !!fd.get('sold_out'),
       sort: parseInt(fd.get('sort'), 10) || 0
     };
-    if (row.stock === null && !ed.hadStock) delete row.stock; // працює і до запуску stock.sql
+    if (row.stock === null && !ed.hadStock) delete row.stock;
+    if (row.compare_price === null && !ed.hadSale) delete row.compare_price; // працює і до запуску discount.sql // працює і до запуску stock.sql
     const { error } = await retry(() => sb.from('merch_products').upsert(row));
     if (error) throw error;
     if (ed.removed.length) await sb.storage.from(C.bucket).remove(ed.removed);

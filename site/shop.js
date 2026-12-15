@@ -11,7 +11,7 @@ const DEMO = [
   { id:'d5', title:'Футболка Project Camp чорна', description:'Чорна футболка з жовтим кабаном.', category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-black.webp'] },
   { id:'d6', title:'Футболка «проект табір»', description:'Блакитна футболка з яскравим кабаном.', category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-blue.webp'] },
   { id:'d7', title:'Футболка «Хей, кабанчику!»', description:"М'ятна футболка зі списком справ на літо.", category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-mint.webp'] },
-  { id:'d8', title:'Футболка Project Camp рожева', description:'Яскраво-рожева футболка з кабаном.', category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-pink.webp'] },
+  { id:'d8', title:'Футболка Project Camp рожева', description:'Яскраво-рожева футболка з кабаном.', category:'Футболки', price:550, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-pink.webp'], compare_price:690 },
   { id:'d9', title:'Футболка «Шкарпетка»', description:'Молочна футболка з маленькою шкарпеткою.', category:'Футболки', price:500, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-sock.webp'] },
   { id:'d10', title:'Футболка «Лінії»', description:'Біла футболка з лінійним малюнком.', category:'Футболки', price:500, sizes:['XS','S','M','L','XL'], images:['img/merch/tee-lines.webp'] },
 ];
@@ -23,6 +23,9 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tracked = p => p.stock && typeof p.stock === 'object';
 const left = (p, size) => tracked(p) ? Math.max(0, +(p.stock[size || ''] ?? 0) || 0) : 99;
 const leftAll = p => tracked(p) ? ((p.sizes || []).length ? p.sizes : ['']).reduce((s, z) => s + left(p, z), 0) : 99;
+const onSale = p => p.compare_price != null && p.compare_price > p.price;
+const salePct = p => Math.round((1 - p.price / p.compare_price) * 100);
+const priceHtml = p => onSale(p) ? `<s>${money(p.compare_price)}</s> <b class="sale">${money(p.price)}</b>` : money(p.price);
 const isOut = p => p.sold_out || leftAll(p) <= 0;
 const inCart = (id, size) => cart.filter(l => l.id === id && l.size === size).reduce((s, l) => s + l.qty, 0);
 
@@ -66,10 +69,11 @@ function renderGrid(){
         <img loading="lazy" src="${esc(img(pics[0]))}" alt="">
         ${pics[1] ? `<img class="alt" loading="lazy" src="${esc(img(pics[1]))}" alt="">` : ''}
         ${out ? '<span class="badge">Немає</span>' : few ? `<span class="badge few">Залишилось ${n}</span>` : ''}
+        ${onSale(p) && !out ? `<span class="badge sale">−${salePct(p)}%</span>` : ''}
         ${out ? '' : `<button class="quick" type="button" data-quick="${esc(p.id)}">${multi ? 'Обрати розмір' : '+ У кошик'}</button>`}
       </div>
       <button class="info" type="button" data-open="${esc(p.id)}">
-        <span class="t">${esc(p.title)}</span><span class="price">${money(p.price)}</span>
+        <span class="t">${esc(p.title)}</span><span class="price">${priceHtml(p)}</span>
         <span class="s">${esc((p.sizes || []).length ? p.sizes.join(' · ') : 'Один розмір')}</span>
       </button>
     </div>`;
@@ -112,7 +116,7 @@ function openProduct(id, hint){
       ${pics.length > 1 ? `<div class="thumbs">${pics.map((s, i) => `<button type="button" data-th="${i}" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(img(s))}" alt=""></button>`).join('')}</div>` : ''}
       <div class="body">
         <h2 id="pTitle">${esc(p.title)}</h2>
-        <div class="price">${money(p.price)}</div>
+        <div class="price">${priceHtml(p)}${onSale(p) ? ` <span class="pct">−${salePct(p)}%</span>` : ''}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
         ${(p.sizes || []).length ? `<div><div class="lbl">Розмір</div><div class="sizes" id="sizes">${p.sizes.map(s => `<button type="button" aria-pressed="${s === current.size}" data-size="${esc(s)}" ${left(p, s) <= 0 ? 'disabled title="Немає"' : ''}>${esc(s)}</button>`).join('')}</div></div>` : ''}
         <p class="stockline" id="stockline">${stockText(p, current.size)}</p>
