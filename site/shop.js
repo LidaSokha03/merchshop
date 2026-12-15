@@ -54,38 +54,50 @@ function renderHero(){
 
 // Обрізає білі поля навколо речі, щоб усі речі стояли рівно й були однакового розміру
 const trimmed = new Map();
+// Бере картинку через fetch (так браузер дозволяє читати пікселі навіть з Supabase) і обрізає поля
 function trimSrc(url){
   if (trimmed.has(url)) return trimmed.get(url);
-  const job = new Promise(resolve => {
-    const im = new Image(); im.crossOrigin = 'anonymous';
-    im.onload = () => {
-      try {
-        const k = Math.min(1, 320 / Math.max(im.naturalWidth, im.naturalHeight));
-        const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
-        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-        const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0, w, h);
-        const d = cx.getImageData(0, 0, w, h).data;
-        const bg = [d[0], d[1], d[2]];
-        let x0 = w, y0 = h, x1 = -1, y1 = -1;
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-          const i = (y * w + x) * 4;
-          if (d[i + 3] < 20) continue;
-          const diff = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]);
-          if (diff > 45) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        }
-        if (x1 < 0 || (x1 - x0) * (y1 - y0) > w * h * 0.92) return resolve(url);
-        const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.03);
-        x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
-        const sx = x0 / k, sy = y0 / k, sw = (x1 - x0 + 1) / k, sh = (y1 - y0 + 1) / k;
-        const sc = Math.min(1, 700 / Math.max(sw, sh));
-        const out = document.createElement('canvas'); out.width = Math.round(sw * sc); out.height = Math.round(sh * sc);
-        out.getContext('2d').drawImage(im, sx, sy, sw, sh, 0, 0, out.width, out.height);
-        resolve(out.toDataURL('image/webp', 0.88));
-      } catch { resolve(url); }
-    };
-    im.onerror = () => resolve(url);
-    im.src = url;
-  });
+  const job = (async () => {
+    try {
+      const res = await fetch(url, { mode: 'cors', cache: 'no-cache' });
+      if (!res.ok) return url;
+      const bmp = await createImageBitmap(await res.blob());
+      const k = Math.min(1, 360 / Math.max(bmp.width, bmp.height));
+      const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0, w, h);
+      const d = cx.getImageData(0, 0, w, h).data;
+      // фон = середнє з чотирьох кутів
+      const corner = (x, y) => { const i = (y * w + x) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
+      const cs = [corner(1, 1), corner(w - 2, 1), corner(1, h - 2), corner(w - 2, h - 2)];
+      const bg = [0, 1, 2].map(c => cs.reduce((s, v) => s + v[c], 0) / 4);
+      const transparent = cs.every(v => v[3] < 20);
+      const rows = new Uint32Array(h), cols = new Uint32Array(w);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const on = transparent ? d[i + 3] > 40
+          : d[i + 3] > 40 && Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2])) > 28;
+        if (on) { rows[y]++; cols[x]++; }
+      }
+      // рядок/стовпчик вважається річчю, якщо там помітна кількість «не-фону» (тіні й пил ігноруються)
+      const rMin = Math.max(2, w * 0.03), cMin = Math.max(2, h * 0.03);
+      let y0 = 0, y1 = h - 1, x0 = 0, x1 = w - 1;
+      while (y0 < h && rows[y0] < rMin) y0++;
+      while (y1 > y0 && rows[y1] < rMin) y1--;
+      while (x0 < w && cols[x0] < cMin) x0++;
+      while (x1 > x0 && cols[x1] < cMin) x1--;
+      if (y0 >= y1 || x0 >= x1) return url;
+      const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
+      x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+      const sx = x0 / k, sy = y0 / k, sw = (x1 - x0 + 1) / k, sh = (y1 - y0 + 1) / k;
+      const sc = Math.min(1, 700 / Math.max(sw, sh));
+      const out = document.createElement('canvas'); out.width = Math.max(1, Math.round(sw * sc)); out.height = Math.max(1, Math.round(sh * sc));
+      const ox = out.getContext('2d');
+      if (!transparent) { ox.fillStyle = '#fff'; ox.fillRect(0, 0, out.width, out.height); }
+      ox.drawImage(bmp, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      return out.toDataURL('image/webp', 0.9);
+    } catch { return url; }
+  })();
   trimmed.set(url, job);
   return job;
 }
