@@ -334,3 +334,6 @@ span.st-new{background:var(--blue);border-color:var(--blue);color:#fff}span.st-c
 .gphotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .gphotos .photo img{object-fit:cover;padding:0;mix-blend-mode:normal}
 @media(max-width:560px){.brand span{display:none}.top-r{gap:16px}}
+.si img[data-trim],.card .ph img[data-trim]{opacity:0;transition:opacity .35s,transform .6s}
+.si img.on,.card .ph img.on{opacity:1}
+.si img{width:100%;height:100%}

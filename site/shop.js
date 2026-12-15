@@ -52,6 +52,50 @@ function renderHero(){
   top.forEach((p, i) => { const t = $(`[data-hero="${i}"]`), im = $(`#h${i}`); im.onload = () => im.classList.add('on'); im.src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
 }
 
+// Обрізає білі поля навколо речі, щоб усі речі стояли рівно й були однакового розміру
+const trimmed = new Map();
+function trimSrc(url){
+  if (trimmed.has(url)) return trimmed.get(url);
+  const job = new Promise(resolve => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try {
+        const k = Math.min(1, 320 / Math.max(im.naturalWidth, im.naturalHeight));
+        const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0, w, h);
+        const d = cx.getImageData(0, 0, w, h).data;
+        const bg = [d[0], d[1], d[2]];
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          if (d[i + 3] < 20) continue;
+          const diff = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]);
+          if (diff > 45) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+        if (x1 < 0 || (x1 - x0) * (y1 - y0) > w * h * 0.92) return resolve(url);
+        const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.03);
+        x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+        const sx = x0 / k, sy = y0 / k, sw = (x1 - x0 + 1) / k, sh = (y1 - y0 + 1) / k;
+        const sc = Math.min(1, 700 / Math.max(sw, sh));
+        const out = document.createElement('canvas'); out.width = Math.round(sw * sc); out.height = Math.round(sh * sc);
+        out.getContext('2d').drawImage(im, sx, sy, sw, sh, 0, 0, out.width, out.height);
+        resolve(out.toDataURL('image/webp', 0.88));
+      } catch { resolve(url); }
+    };
+    im.onerror = () => resolve(url);
+    im.src = url;
+  });
+  trimmed.set(url, job);
+  return job;
+}
+function applyTrim(root){
+  $$('img[data-trim]', root).forEach(el => {
+    const url = el.dataset.trim;
+    trimSrc(url).then(src => { if (el.dataset.trim === url) { el.src = src; el.classList.add('on'); } });
+  });
+}
+
 // Біжуча стрічка лише з одягу
 const CLOTHES = /худі|футбол|світшот|лонгслів|реглан|одяг|кофт|штан|шорт|сороч|куртк|шапк|tee|hoodie/i;
 function renderStrip(){
@@ -59,9 +103,10 @@ function renderStrip(){
   $('#stripSec').hidden = !list.length;
   if (!list.length) return;
   let base = list; while (base.length < 10) base = base.concat(list);
-  const item = (p, hide) => `<button class="si" type="button" data-id="${esc(p.id)}" ${hide ? 'tabindex="-1" aria-hidden="true"' : ''} aria-label="${esc(p.title)}"><img src="${esc(img(p.images[0]))}" alt="" loading="lazy"></button>`;
+  const item = (p, hide) => `<button class="si" type="button" data-id="${esc(p.id)}" ${hide ? 'tabindex="-1" aria-hidden="true"' : ''} aria-label="${esc(p.title)}"><img data-trim="${esc(img(p.images[0]))}" alt=""></button>`;
   $('#strip').innerHTML = base.map((p, i) => item(p, i >= list.length)).join('') + base.map(p => item(p, true)).join('');
   $('#strip').style.animationDuration = `${base.length * 4}s`;
+  applyTrim($('#strip'));
 }
 
 function renderGrid(){
@@ -78,7 +123,7 @@ function renderGrid(){
     return `
     <div class="card${out ? ' is-sold' : ''}" data-id="${esc(p.id)}">
       <div class="ph">
-        <img loading="lazy" src="${esc(img(pics[0]))}" alt="">
+        <img data-trim="${esc(img(pics[0]))}" alt="">
         ${pics[1] ? `<img class="alt" loading="lazy" src="${esc(img(pics[1]))}" alt="">` : ''}
         ${out ? '<span class="badge">Немає</span>' : few ? `<span class="badge few">Залишилось ${n}</span>` : ''}
         ${onSale(p) && !out ? `<span class="badge sale">−${salePct(p)}%</span>` : ''}
@@ -91,6 +136,7 @@ function renderGrid(){
     </div>`;
   }).join('')
     : `<div class="empty" style="grid-column:1/-1"><img src="img/proj-kemp.webp" alt=""><h3>Поки порожньо</h3><span class="note">Нові речі вже готуються. Зазирни трохи пізніше.</span></div>`;
+  applyTrim($('#grid'));
 }
 
 function quickAdd(id){
