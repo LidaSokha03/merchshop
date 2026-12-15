@@ -258,6 +258,19 @@ function addFiles(list){
   drawPhotos();
 }
 
+// Повторює запит, якщо зв'язок з базою на мить обірвався (Failed to fetch)
+const netErr = e => /failed to fetch|networkerror|load failed|network request failed/i.test(String(e?.message || e || ''));
+async function retry(fn, tries = 3){
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { const r = await fn(); if (r?.error && netErr(r.error)) { last = r.error; } else return r; }
+    catch (e) { if (!netErr(e)) throw e; last = e; }
+    await new Promise(r => setTimeout(r, 800 * (i + 1)));
+  }
+  return { error: last };
+}
+const friendly = e => netErr(e) ? "Немає зв'язку з базою. Перевір інтернет, вимкни VPN або блокувальник реклами для цього сайту і натисни «Зберегти» ще раз. Уже завантажені фото збережуться." : (e?.message || String(e));
+
 // Зменшує фото до 1600px і стискає в WebP, щоб сайт вантажився швидко
 async function shrink(file){
   if (file.type === 'image/gif') return { blob: file, ext: 'gif', type: file.type };
@@ -288,7 +301,7 @@ async function save(form){
       btn.textContent = `Завантажуємо фото ${i + 1} з ${ed.images.length}…`;
       const { blob, ext, type } = await shrink(im.file);
       const path = `products/${id}/${Date.now()}-${i}.${ext}`;
-      const { error } = await sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000' });
+      const { error } = await retry(() => sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000', upsert: true }));
       if (error) throw error;
       im.path = path; delete im.file; paths.push(path);
     }
@@ -303,12 +316,12 @@ async function save(form){
       sort: parseInt(fd.get('sort'), 10) || 0
     };
     if (row.stock === null && !ed.hadStock) delete row.stock; // працює і до запуску stock.sql
-    const { error } = await sb.from('merch_products').upsert(row);
+    const { error } = await retry(() => sb.from('merch_products').upsert(row));
     if (error) throw error;
     if (ed.removed.length) await sb.storage.from(C.bucket).remove(ed.removed);
     closeEd(); toast('Збережено'); loadProducts();
   } catch (e) {
-    err.textContent = e.message || String(e); btn.disabled = false; btn.textContent = 'Зберегти';
+    err.textContent = friendly(e); btn.disabled = false; btn.textContent = 'Зберегти';
   }
 }
 
