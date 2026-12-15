@@ -319,8 +319,9 @@ async function save(form){
       if (!im.file) { paths.push(im.path); continue; }
       btn.textContent = `Завантажуємо фото ${i + 1} з ${ed.images.length}…`;
       const { blob, ext, type } = await shrink(im.file);
-      const path = `products/${id}/${Date.now()}-${i}.${ext}`;
-      const { error } = await retry(() => sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000', upsert: true }));
+      let path;
+      // Без upsert: він вимагає ще й права читати storage, якого в адмінів немає (звідси «row-level security»)
+      const { error } = await retry(() => { path = `products/${id}/${Date.now()}-${i}.${ext}`; return sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000' }); });
       if (error) throw error;
       im.path = path; delete im.file; paths.push(path);
     }
