@@ -102,18 +102,19 @@ function shell(){
     <div class="tabs" role="tablist">
       <button class="chip" data-tab="products" type="button">Товари</button>
       <button class="chip" data-tab="orders" type="button">Замовлення <span class="count" id="newCount" hidden></span></button>
+      <button class="chip" data-tab="gallery" type="button">Галерея</button>
       <button class="chip" data-tab="admins" type="button">Адміни</button>
     </div>
     <div id="view"></div></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
   const h = location.hash.slice(1);
-  show(['products','orders','admins'].includes(h) ? h : 'products');
+  show(['products','orders','gallery','admins'].includes(h) ? h : 'products');
   refreshNew();
 }
 function show(t){
   tab = t; history.replaceState(null, '', '#' + t);
   $$('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === t));
-  ({ products: loadProducts, orders: loadOrders, admins: loadAdmins })[t]();
+  ({ products: loadProducts, orders: loadOrders, gallery: loadGallery, admins: loadAdmins })[t]();
 }
 async function refreshNew(){
   const { count } = await sb.from('merch_orders').select('id', { count: 'exact', head: true }).eq('status', 'new');
@@ -393,6 +394,73 @@ async function updOrder(id, patch, redraw){
 }
 
 /* ---------- admins ---------- */
+/* ---------- gallery ---------- */
+async function loadGallery(){
+  const v = $('#view'); v.innerHTML = '<p class="note">Завантаження…</p>';
+  const { data, error } = await sb.from('merch_gallery').select('*').order('sort').order('created_at');
+  if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p><p class="note">Схоже, ще не запущено файл gallery.sql у Supabase → SQL Editor.</p>`; return; }
+  const n = data.length;
+  v.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <h1 style="font-size:clamp(28px,3.4vw,40px)">Галерея <span class="note" style="font-size:15px;font-weight:500">${n} фото · <a href="gallery.html" target="_blank" rel="noopener">відкрити сторінку</a></span></h1>
+      <button class="btn alt" type="button" id="gAdd">+ Додати фото</button>
+    </div>
+    <input type="file" id="gFiles" accept="image/*" multiple hidden>
+    <p class="err" id="gErr"></p>
+    <div class="gphotos">${data.map((g, i) => `
+      <div class="photo">
+        <img src="${esc(img(g.path))}" alt="Фото ${i + 1}" loading="lazy">
+        <div class="bar">
+          <button type="button" data-gmv="${i}" data-d="-1" aria-label="Раніше" ${i === 0 ? 'disabled' : ''}>←</button>
+          <button type="button" data-gdel="${i}" aria-label="Видалити фото">✕</button>
+          <button type="button" data-gmv="${i}" data-d="1" aria-label="Пізніше" ${i === n - 1 ? 'disabled' : ''}>→</button>
+        </div>
+      </div>`).join('')}
+      <div class="drop" id="gDrop" role="button" tabindex="0">+ Додати фото<br><span class="note">або перетягни сюди</span></div>
+    </div>`;
+  const pick = () => $('#gFiles').click();
+  $('#gAdd').onclick = pick;
+  const drop = $('#gDrop');
+  drop.onclick = pick;
+  drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); galleryUpload(e.dataTransfer.files, data); };
+  $('#gFiles').onchange = e => { galleryUpload(e.target.files, data); e.target.value = ''; };
+  $$('[data-gdel]').forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно?'; return; }
+    const g = data[+b.dataset.gdel]; b.disabled = true;
+    const { error } = await retry(() => sb.from('merch_gallery').delete().eq('id', g.id));
+    if (error) { $('#gErr').textContent = friendly(error); b.disabled = false; return; }
+    if (!/^(https?:|img\/)/.test(g.path)) await sb.storage.from(C.bucket).remove([g.path]);
+    toast('Фото видалено'); loadGallery();
+  });
+  $$('[data-gmv]').forEach(b => b.onclick = async () => {
+    const i = +b.dataset.gmv, j = i + +b.dataset.d; [data[i], data[j]] = [data[j], data[i]];
+    const { error } = await retry(() => sb.from('merch_gallery').upsert(data.map((g, k) => ({ id: g.id, path: g.path, sort: k + 1 }))));
+    if (error) $('#gErr').textContent = friendly(error);
+    loadGallery();
+  });
+}
+
+async function galleryUpload(list, data){
+  const files = [...list].filter(f => f.type.startsWith('image/')); if (!files.length) return;
+  const btn = $('#gAdd'), err = $('#gErr'); btn.disabled = true; err.textContent = '';
+  let sort = data.reduce((m, g) => Math.max(m, g.sort || 0), 0);
+  try {
+    for (let i = 0; i < files.length; i++) {
+      btn.textContent = `Завантажуємо ${i + 1} з ${files.length}…`;
+      const { blob, ext, type } = await shrink(files[i]);
+      let path;
+      const up = await retry(() => { path = `gallery/${Date.now()}-${i}.${ext}`; return sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000' }); });
+      if (up.error) throw up.error;
+      const ins = await retry(() => sb.from('merch_gallery').insert({ path, sort: ++sort }));
+      if (ins.error) throw ins.error;
+    }
+    toast('Фото додано'); loadGallery();
+  } catch (e) { err.textContent = friendly(e); btn.disabled = false; btn.textContent = '+ Додати фото'; }
+}
+
 async function loadAdmins(){
   const v = $('#view');
   const { data, error } = await sb.from('merch_admins').select('*').order('created_at');

@@ -40,7 +40,7 @@ async function load(){
 }
 
 function render(){
-  renderGrid(); renderHero();
+  renderGrid(); renderHero(); renderStrip();
   $('#dropInfo').textContent = `У наявності · ${products.length} ${plural(products.length, 'річ', 'речі', 'речей')}`;
 }
 
@@ -50,6 +50,18 @@ function renderHero(){
   const top = products.filter(p => p.images?.length && !isOut(p))
     .map((p, i) => ({ p, i })).sort((a, b) => rank(b.p) - rank(a.p) || a.i - b.i).map(x => x.p).slice(0, 2);
   top.forEach((p, i) => { const t = $(`[data-hero="${i}"]`), im = $(`#h${i}`); im.onload = () => im.classList.add('on'); im.src = img(p.images[0]); t.dataset.id = p.id; t.setAttribute('aria-label', p.title); });
+}
+
+// Біжуча стрічка лише з одягу
+const CLOTHES = /худі|футбол|світшот|лонгслів|реглан|одяг|кофт|штан|шорт|сороч|куртк|шапк|tee|hoodie/i;
+function renderStrip(){
+  const list = products.filter(p => p.images?.length && CLOTHES.test(`${p.category || ''} ${p.title || ''}`));
+  $('#stripSec').hidden = !list.length;
+  if (!list.length) return;
+  let base = list; while (base.length < 10) base = base.concat(list);
+  const item = (p, hide) => `<button class="si" type="button" data-id="${esc(p.id)}" ${hide ? 'tabindex="-1" aria-hidden="true"' : ''} aria-label="${esc(p.title)}"><img src="${esc(img(p.images[0]))}" alt="" loading="lazy"></button>`;
+  $('#strip').innerHTML = base.map((p, i) => item(p, i >= list.length)).join('') + base.map(p => item(p, true)).join('');
+  $('#strip').style.animationDuration = `${base.length * 4}s`;
 }
 
 function renderGrid(){
@@ -235,7 +247,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-close]') || e.target.id === 'scrim') { closeAll(); return; }
   const q = e.target.closest('[data-quick]'); if (q) { quickAdd(q.dataset.quick); return; }
   const h = e.target.closest('[data-hero]'); if (h && h.dataset.id) { e.preventDefault(); openProduct(h.dataset.id); return; }
-  const card = e.target.closest('.card'); if (card) { openProduct(card.dataset.id); return; }
+  const card = e.target.closest('.card, .si'); if (card) { openProduct(card.dataset.id); return; }
   const c = e.target.closest('[data-cat]'); if (c) { cat = c.dataset.cat; renderGrid(); return; }
 });
 const openCart = () => { step = 'cart'; drawCart(); open('#drawer'); };

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Галерея · Мерч Проект табору</title>
+<meta name="description" content="Галерея Проект табору: фото з табору в нашому мерчі.">
+<link rel="icon" href="img/favicon.png"><link rel="apple-touch-icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="shop">
+<div class="ann" aria-label="Оголошення"><div class="ann-track" aria-hidden="true">
+  <span>Актуальні речі в наявності</span><span>Доставка Новою поштою</span><span>Обирай розмір і замовляй онлайн</span><span>Оплата після підтвердження</span>
+  <span>Актуальні речі в наявності</span><span>Доставка Новою поштою</span><span>Обирай розмір і замовляй онлайн</span><span>Оплата після підтвердження</span>
+</div><span class="sr">Актуальні речі в наявності. Доставка Новою поштою. Оплата після підтвердження.</span></div>
+
+<header class="top"><div class="wrap">
+  <nav class="nav-l" aria-label="Розділи"><a href="index.html#shop">Каталог</a><a href="gallery.html" aria-current="page">Галерея</a><a href="index.html#how">Як замовити</a></nav>
+  <a class="brand" href="index.html" aria-label="Проект табір, магазин"><img src="img/logo-camp.webp" alt=""><span>Проект табір</span></a>
+  <div class="top-r"><a class="bag" href="index.html#shop">До магазину</a></div>
+</div></header>
+
+<main id="top" class="gal-page">
+  <p class="kick">Фото з табору</p>
+  <h1>Галерея</h1>
+  <div class="gal-grid" id="gal" aria-live="polite"><p class="note">Завантажуємо фото…</p></div>
+</main>
+
+<footer class="site"><div class="wrap">
+  <div class="fbig">Проект табір</div>
+  <div class="frow">
+    <span>Мерч Проекту табору. Створено командою ГО «Проект».</span>
+    <nav aria-label="Нижнє меню"><a href="index.html#shop">Каталог</a><a href="gallery.html">Галерея</a><a href="https://projectcamp.fun/" target="_blank" rel="noopener">Сайт табору</a><a href="index.html#how">Як замовити</a><a href="#top">Нагору ↑</a></nav>
+  </div>
+</div></footer>
+
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Фото">
+  <img id="lbImg" alt="">
+  <button class="lx" type="button" data-lb="x" aria-label="Закрити">×</button>
+  <button class="lp" type="button" data-lb="-1" aria-label="Попереднє фото">←</button>
+  <button class="ln" type="button" data-lb="1" aria-label="Наступне фото">→</button>
+  <span class="lc" id="lbCount"></span>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="supabase.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="gallery.js"></script>
+</body>
+</html>
