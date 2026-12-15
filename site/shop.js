@@ -40,7 +40,7 @@ async function load(){
 }
 
 function render(){
-  renderGrid(); renderHero(); renderStrip();
+  renderGrid(); renderStrip();
   $('#dropInfo').textContent = `У наявності · ${products.length} ${plural(products.length, 'річ', 'речі', 'речей')}`;
 }
 
