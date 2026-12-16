@@ -356,27 +356,52 @@ async function loadOrders(){
   const v = $('#view'); v.innerHTML = '<p class="note">Завантаження…</p>';
   const { data, error } = await sb.from('merch_orders').select('*').order('created_at', { ascending: false }).limit(300);
   if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
-  orders = data; drawOrders();
+  orders = data;
+  // посилання на квитанції (діють годину)
+  const paths = orders.map(o => o.receipt_path).filter(Boolean);
+  receiptUrls = {};
+  if (paths.length) {
+    const { data: urls } = await sb.storage.from('receipts').createSignedUrls(paths, 3600);
+    (urls || []).forEach(u => { if (u.signedUrl) receiptUrls[u.path] = u.signedUrl; });
+  }
+  drawOrders();
+  cleanReceipts();
+}
+let receiptUrls = {}, cleaned = false;
+// Квитанції зберігаються місяць: старші видаляються, коли адмін відкриває замовлення
+async function cleanReceipts(){
+  if (cleaned) return; cleaned = true;
+  try {
+    const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+    const { data: files } = await sb.storage.from('receipts').list('r', { limit: 1000, sortBy: { column: 'created_at', order: 'asc' } });
+    const old = (files || []).filter(f => f.name && f.created_at && Date.parse(f.created_at) < cutoff).map(f => 'r/' + f.name);
+    if (old.length) await sb.storage.from('receipts').remove(old);
+    const { data: stale } = await sb.from('merch_orders').select('id').not('receipt_path', 'is', null).lt('created_at', new Date(cutoff).toISOString());
+    if (stale?.length) await sb.from('merch_orders').update({ receipt_path: null }).in('id', stale.map(o => o.id));
+  } catch {}
 }
 function drawOrders(){
-  const f = { active: o => !['done','cancelled'].includes(o.status), all: () => true, ...Object.fromEntries(Object.keys(STATUSES).map(s => [s, o => o.status === s])) };
+  const f = { active: o => !['done','cancelled'].includes(o.status), all: () => true, prepay: o => o.payment === 'prepay', cod: o => o.payment !== 'prepay', ...Object.fromEntries(Object.keys(STATUSES).map(s => [s, o => o.status === s])) };
   const list = orders.filter(f[ofilter]);
   const sum = list.filter(o => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
   $('#view').innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px">
       <h1 style="font-size:clamp(28px,3.4vw,40px)">Замовлення</h1>
       <label class="form" style="display:flex;gap:8px;align-items:center;font-weight:700">Показати
-        <select id="of">${[['active','Активні'],['all','Усі'],...Object.entries(STATUSES)].map(([k, t]) => `<option value="${k}" ${k === ofilter ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <select id="of">${[['active','Активні'],['all','Усі'],['prepay','Передплата'],['cod','Накладений платіж'],...Object.entries(STATUSES)].map(([k, t]) => `<option value="${k}" ${k === ofilter ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     </div>
     <p class="note">${list.length} замовлень на ${money(sum)}</p>
     <div class="rows">${list.length ? list.map(o => `
       <div class="order">
-        <div class="hd"><b>№${esc(o.number)} · ${esc(o.name)}</b><span class="pill st-${esc(o.status)}">${esc(STATUSES[o.status] || o.status)}</span></div>
+        <div class="hd"><b>№${esc(o.number)} · ${esc(o.name)}</b><span class="pills">${o.payment === 'prepay' ? '<span class="pill pay-pre">Передплата</span>' : '<span class="pill pay-cod">Накладений платіж</span>'}<span class="pill st-${esc(o.status)}">${esc(STATUSES[o.status] || o.status)}</span></span></div>
         <div class="s note">${new Date(o.created_at).toLocaleString('uk-UA', { dateStyle: 'medium', timeStyle: 'short' })}</div>
         <div><a href="tel:${esc(o.phone.replace(/[^\d+]/g, ''))}">${esc(o.phone)}</a>${o.contact ? ' · ' + esc(o.contact) : ''}<br>${esc(o.delivery)}</div>
         <ul>${(o.items || []).map(it => `<li>${esc(it.title)}${it.size ? ', ' + esc(it.size) : ''} × ${esc(it.qty)} = ${money(it.qty * it.price)}</li>`).join('')}</ul>
         ${o.comment ? `<div class="note">«${esc(o.comment)}»</div>` : ''}
         <div class="price">Разом ${money(o.total)}</div>
+        ${o.payment === 'prepay' ? (o.receipt_path && receiptUrls[o.receipt_path]
+          ? `<a class="rcpt" href="${esc(receiptUrls[o.receipt_path])}" target="_blank" rel="noopener">${/\.pdf$/i.test(o.receipt_path) ? '<span class="ico">PDF</span>' : `<img src="${esc(receiptUrls[o.receipt_path])}" alt="">`}<span><b>Квитанція</b><small>Відкрити в новій вкладці</small></span></a>`
+          : `<div class="note">Квитанції немає${o.receipt_path ? '' : ' (видалена через місяць або не додана)'}</div>`) : ''}
         <div class="acts">
           <select data-st="${esc(o.id)}" aria-label="Статус">${Object.entries(STATUSES).map(([k, t]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${t}</option>`).join('')}</select>
           <input class="form" data-note="${esc(o.id)}" value="${esc(o.admin_note)}" placeholder="Нотатка (ТТН, оплата…)" style="flex:1;min-width:180px;min-height:40px;border:2px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--field)">

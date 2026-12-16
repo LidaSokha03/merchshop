@@ -1,6 +1,6 @@
 {
 const { sb, ready, esc, img, money, $, $$, toast, store, C } = window.M;
-let products = [], cat = 'Усі', cart = store.get('merch-cart', []), current = null, step = 'cart';
+let products = [], cat = 'Усі', cart = store.get('merch-cart', []), current = null, step = 'cart', buyer = null, receipt = null;
 
 // Демо-товари показуються лише тоді, коли база не підключена
 const DEMO = [
@@ -55,8 +55,10 @@ function renderHero(){
 // Обрізає білі поля навколо речі, щоб усі речі стояли рівно й були однакового розміру
 const trimmed = new Map();
 // Бере картинку через fetch (так браузер дозволяє читати пікселі навіть з Supabase) і обрізає поля
-function trimSrc(url){
-  if (trimmed.has(url)) return trimmed.get(url);
+// ratio = ширина/висота плитки, fill = яку частку плитки займає річ
+function trimSrc(url, ratio = 1, fill = .84){
+  const key = url + '|' + ratio;
+  if (trimmed.has(key)) return trimmed.get(key);
   const job = (async () => {
     try {
       const res = await fetch(url, { mode: 'cors', cache: 'no-cache' });
@@ -87,24 +89,52 @@ function trimSrc(url){
       while (x0 < w && cols[x0] < cMin) x0++;
       while (x1 > x0 && cols[x1] < cMin) x1--;
       if (y0 >= y1 || x0 >= x1) return url;
-      const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
+      const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.06);
       x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+      // кладемо річ по центру плитки однакового розміру; поля заливаються фоном самого фото,
+      // тому краї фото не видно, а всі речі стоять рівно і однакові за розміром
       const sx = x0 / k, sy = y0 / k, sw = (x1 - x0 + 1) / k, sh = (y1 - y0 + 1) / k;
-      const sc = Math.min(1, 700 / Math.max(sw, sh));
-      const out = document.createElement('canvas'); out.width = Math.max(1, Math.round(sw * sc)); out.height = Math.max(1, Math.round(sh * sc));
+      const OH = 700, OW = Math.round(OH * ratio);
+      const sc = Math.min(OW * fill / sw, OH * fill / sh);
+      const dw = sw * sc, dh = sh * sc;
+      const out = document.createElement('canvas'); out.width = OW; out.height = OH;
       const ox = out.getContext('2d');
-      if (!transparent) { ox.fillStyle = '#fff'; ox.fillRect(0, 0, out.width, out.height); }
-      ox.drawImage(bmp, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      // м'які краї, щоб не було видно межі обрізаного фото
+      const tmp = document.createElement('canvas'); tmp.width = Math.round(dw); tmp.height = Math.round(dh);
+      const tx = tmp.getContext('2d'); tx.imageSmoothingQuality = 'high';
+      tx.drawImage(bmp, sx, sy, sw, sh, 0, 0, tmp.width, tmp.height);
+      if (!transparent) {
+        tx.globalCompositeOperation = 'destination-in';
+        const f = .06;
+        let g = tx.createLinearGradient(0, 0, tmp.width, 0);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(f, '#000'); g.addColorStop(1 - f, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        tx.fillStyle = g; tx.fillRect(0, 0, tmp.width, tmp.height);
+        g = tx.createLinearGradient(0, 0, 0, tmp.height);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(f, '#000'); g.addColorStop(1 - f, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        tx.fillStyle = g; tx.fillRect(0, 0, tmp.width, tmp.height);
+        ox.fillStyle = `rgb(${bg.map(Math.round).join(',')})`; ox.fillRect(0, 0, OW, OH);
+      }
+      ox.drawImage(tmp, Math.round((OW - dw) / 2), Math.round((OH - dh) / 2));
+      // вирівнюємо фон: сірий фон фото стає білим (кольори речі лише трохи світлішають),
+      // тож на сайті всі плитки однакового кольору
+      if (!transparent && Math.min(...bg) > 170) {
+        const od = ox.getImageData(0, 0, OW, OH), px = od.data, m = bg.map(v => 255 / v);
+        for (let i = 0; i < px.length; i += 4) { px[i] *= m[0]; px[i + 1] *= m[1]; px[i + 2] *= m[2]; }
+        ox.putImageData(od, 0, 0);
+      }
       return out.toDataURL('image/webp', 0.9);
     } catch { return url; }
   })();
-  trimmed.set(url, job);
+  trimmed.set(key, job);
   return job;
 }
 function applyTrim(root){
   $$('img[data-trim]', root).forEach(el => {
     const url = el.dataset.trim;
-    trimSrc(url).then(src => { if (el.dataset.trim === url) { el.src = src; el.classList.add('on'); } });
+    trimSrc(url, +el.dataset.ratio || 1, +el.dataset.fill || .84).then(src => {
+      if (el.dataset.trim !== url) return;
+      el.src = src; el.classList.add('on'); el.classList.toggle('fit', src.startsWith('data:'));
+    });
   });
 }
 
@@ -135,7 +165,7 @@ function renderGrid(){
     return `
     <div class="card${out ? ' is-sold' : ''}" data-id="${esc(p.id)}">
       <div class="ph">
-        <img data-trim="${esc(img(pics[0]))}" alt="">
+        <img data-trim="${esc(img(pics[0]))}" data-ratio=".8" data-fill=".8" alt="">
         ${pics[1] ? `<img class="alt" loading="lazy" src="${esc(img(pics[1]))}" alt="">` : ''}
         ${out ? '<span class="badge">Немає</span>' : few ? `<span class="badge few">Залишилось ${n}</span>` : ''}
         ${onSale(p) && !out ? `<span class="badge sale">−${salePct(p)}%</span>` : ''}
@@ -246,44 +276,131 @@ function drawCart(){
         <div class="r"><div class="qty"><button type="button" data-cq="${i}" data-d="-1" aria-label="Менше">−</button><span>${l.qty}</span><button type="button" data-cq="${i}" data-d="1" aria-label="Більше">+</button></div><b>${money(l.qty * l.p.price)}</b></div>
       </div>`).join('');
     $('#dFoot').innerHTML = `<div class="sum"><span>Разом</span><span>${money(total())}</span></div><button class="btn" type="button" id="toCheckout">Оформити замовлення</button>`;
-  } else {
-    const f = store.get('merch-buyer', {});
+  } else if (step === 'form') {
+    const f = buyer || store.get('merch-buyer', {});
+    const pay = f.pay || 'cod';
     $('#dBody').innerHTML = `
       <form class="form" id="orderForm" novalidate>
         <label>Ім'я та прізвище<input name="name" autocomplete="name" required value="${esc(f.name)}"></label>
         <label>Телефон<input name="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="+380" value="${esc(f.phone)}"></label>
         <label>Телеграм або інстаграм<input name="contact" placeholder="@нік" value="${esc(f.contact)}"></label>
         <label>Місто і відділення Нової пошти<input name="np" required value="${esc(f.np)}" placeholder="Київ, відділення 12"></label>
-        <label>Коментар<textarea name="comment" placeholder="Побажання, зручний час для дзвінка"></textarea></label>
+        <fieldset class="paychoice"><legend>Оплата</legend>
+          <label><input type="radio" name="pay" value="cod" ${pay === 'cod' ? 'checked' : ''}><span><b>Накладений платіж</b><small>Оплата на Новій пошті під час отримання</small></span></label>
+          <label><input type="radio" name="pay" value="prepay" ${pay === 'prepay' ? 'checked' : ''}><span><b>Передплата</b><small>Переказ на рахунок і квитанція на наступному кроці</small></span></label>
+        </fieldset>
+        <label>Коментар<textarea name="comment" placeholder="Побажання, зручний час для дзвінка">${esc(f.comment)}</textarea></label>
         <p class="note">${esc(C.contactNote || '')}</p>
         <div class="err" id="oerr"></div>
       </form>`;
+    const btnText = () => $('#orderForm').pay.value === 'prepay' ? 'Далі: оплата' : 'Підтвердити замовлення';
     $('#dFoot').innerHTML = `<div class="sum"><span>До сплати</span><span>${money(total())}</span></div>
-      <button class="btn" type="submit" form="orderForm" id="sendBtn">Підтвердити замовлення</button>
+      <button class="btn" type="submit" form="orderForm" id="sendBtn">${btnText()}</button>
       <button class="btn ghost" type="button" id="backCart">Назад до кошика</button>`;
+    $('#orderForm').addEventListener('change', () => { $('#sendBtn').textContent = btnText(); });
+  } else if (step === 'pay') {
+    const P = C.payee || {};
+    const purpose = `Оплата за мерч, ${buyer.name.trim()}`;
+    const row = (k, v, shown) => `<div class="req"><div><span>${k}</span><b>${esc(shown || v)}</b></div><button type="button" class="copy" data-copy="${esc(v)}">Копіювати</button></div>`;
+    $('#dBody').innerHTML = `
+      <div class="paycard">
+        <div class="amt"><span>Сума передоплати</span><strong>${money(total())}</strong></div>
+        <div class="reqs">
+          <h4>Реквізити для оплати</h4>
+          ${row('Отримувач', P.name || '')}
+          ${row('IBAN', P.iban || '', (P.iban || '').replace(/(.{4})/g, '$1 ').trim())}
+          ${row('ІПН / ЄДРПОУ', P.code || '')}
+          ${row('Банк', P.bank || '')}
+          ${P.mfo ? row('МФО', P.mfo) : ''}
+          ${P.bankCode ? row('ЄДРПОУ банку', P.bankCode) : ''}
+          ${row('Призначення платежу', purpose)}
+        </div>
+      </div>
+      <div class="upl">
+        <h4>Квитанція про передплату</h4>
+        <label class="rdrop${receipt ? ' has' : ''}">
+          <input type="file" id="rcpt" accept="image/*,application/pdf">
+          ${receipt
+            ? `${receipt.preview ? `<img src="${esc(receipt.preview)}" alt="">` : '<span class="ico">PDF</span>'}<span><b>${esc(receipt.file.name)}</b><small>Натисни, щоб замінити</small></span>`
+            : `<span class="ico">+</span><span><b>Завантажити фото або PDF</b><small>Скрін чи фото квитанції, до 10 МБ</small></span>`}
+        </label>
+        <div class="err" id="oerr"></div>
+      </div>`;
+    $('#dFoot').innerHTML = `<div class="sum"><span>До сплати</span><span>${money(total())}</span></div>
+      <button class="btn" type="button" id="payBtn">Надіслати замовлення</button>
+      <button class="btn ghost" type="button" id="backForm">Назад</button>`;
+    $('#rcpt').addEventListener('change', e => {
+      const file = e.target.files[0]; if (!file) return;
+      if (file.size > 10 * 1024 * 1024) { $('#oerr').textContent = 'Файл більший за 10 МБ'; return; }
+      if (receipt?.preview) URL.revokeObjectURL(receipt.preview);
+      receipt = { file, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null };
+      drawCart();
+    });
   }
 }
 
-async function submitOrder(form){
+// Фото квитанції зменшуємо до 2000 px, щоб швидше завантажувалось. PDF і те, що браузер не відкриє, йде як є.
+async function packReceipt(file){
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (file.type === 'application/pdf') return { blob: file, ext: 'pdf', type: 'application/pdf' };
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', .88));
+    if (blob) return { blob, ext: 'jpg', type: 'image/jpeg' };
+  } catch {}
+  const ok = ['jpg','jpeg','png','webp','heic','heif'].includes(ext) ? ext : 'jpg';
+  return { blob: file, ext: ok, type: file.type || 'image/jpeg' };
+}
+const uuid = () => crypto.randomUUID ? crypto.randomUUID()
+  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+
+function readForm(form){
   const fd = Object.fromEntries(new FormData(form));
   const err = $('#oerr');
-  if (fd.name.trim().length < 2) { err.textContent = "Вкажи ім'я"; return; }
-  if (fd.phone.replace(/\D/g, '').length < 9) { err.textContent = 'Вкажи номер телефону'; return; }
-  if (fd.np.trim().length < 3) { err.textContent = 'Вкажи місто і відділення'; return; }
-  store.set('merch-buyer', { name: fd.name, phone: fd.phone, contact: fd.contact, np: fd.np });
-  const delivery = 'Нова пошта: ' + fd.np.trim();
+  if ((fd.name || '').trim().length < 2) { err.textContent = "Вкажи ім'я"; return null; }
+  if ((fd.phone || '').replace(/\D/g, '').length < 9) { err.textContent = 'Вкажи номер телефону'; return null; }
+  if ((fd.np || '').trim().length < 3) { err.textContent = 'Вкажи місто і відділення'; return null; }
+  store.set('merch-buyer', { name: fd.name, phone: fd.phone, contact: fd.contact, np: fd.np, pay: fd.pay });
+  return fd;
+}
+
+async function submitOrder(form){
+  const fd = readForm(form); if (!fd) return;
+  buyer = fd;
+  if (fd.pay === 'prepay') { step = 'pay'; drawCart(); $('#dBody').scrollTop = 0; return; }
+  placeOrder($('#sendBtn'), 'Підтвердити замовлення');
+}
+
+async function placeOrder(btn, label){
+  const err = $('#oerr');
+  const prepay = buyer.pay === 'prepay';
+  if (prepay && !receipt) { err.textContent = 'Додай квитанцію про оплату'; return; }
+  const delivery = 'Нова пошта: ' + buyer.np.trim();
   const items = lines().map(l => ({ product_id: l.id, size: l.size, qty: l.qty }));
-  const btn = $('#sendBtn'); btn.disabled = true; btn.textContent = 'Надсилаємо…'; err.textContent = '';
+  btn.disabled = true; btn.textContent = 'Надсилаємо…'; err.textContent = '';
+  const fail = msg => { err.textContent = msg; btn.disabled = false; btn.textContent = label; };
   let num;
   if (!ready) num = 'ДЕМО';
   else {
-    const { data, error } = await sb.rpc('merch_place_order', { p_name: fd.name, p_phone: fd.phone, p_contact: fd.contact, p_delivery: delivery, p_comment: fd.comment, p_items: items });
-    if (error) { err.textContent = error.message; btn.disabled = false; btn.textContent = 'Підтвердити замовлення'; load(); return; }
+    let path = null;
+    if (prepay) {
+      try {
+        const r = await packReceipt(receipt.file);
+        path = `r/${uuid()}.${r.ext}`;
+        const { error } = await sb.storage.from('receipts').upload(path, r.blob, { contentType: r.type });
+        if (error) return fail('Не вдалося завантажити квитанцію: ' + error.message);
+      } catch (e) { return fail('Не вдалося завантажити квитанцію. Перевір інтернет і спробуй ще раз.'); }
+    }
+    const { data, error } = await sb.rpc('merch_place_order', { p_name: buyer.name, p_phone: buyer.phone, p_contact: buyer.contact, p_delivery: delivery, p_comment: buyer.comment, p_items: items, p_payment: prepay ? 'prepay' : 'cod', p_receipt: path });
+    if (error) { fail(error.message); load(); return; }
     num = data;
   }
-  cart = []; saveCart(); step = 'done';
+  cart = []; saveCart(); step = 'done'; receipt = null;
   if (ready) load();
-  $('#dBody').innerHTML = `<div class="done"><img src="img/boar-flowers.webp" alt=""><h3>Дякуємо!</h3><p>Замовлення <b>№${esc(num)}</b> прийнято.</p><p class="note">${esc(C.contactNote || '')}</p></div>`;
+  $('#dBody').innerHTML = `<div class="done"><img src="img/boar-flowers.webp" alt=""><h3>Дякуємо!</h3><p>Замовлення <b>№${esc(num)}</b> прийнято.</p><p class="note">${prepay ? 'Ми перевіримо оплату і напишемо, коли відправимо замовлення.' : esc(C.contactNote || '')}</p></div>`;
   $('#dFoot').innerHTML = `<button class="btn" type="button" data-close>Готово</button>`;
 }
 
@@ -292,7 +409,16 @@ $('#drawer').addEventListener('click', e => {
   if (t.dataset.rm !== undefined) { cart.splice(+t.dataset.rm, 1); saveCart(); drawCart(); }
   else if (t.dataset.cq !== undefined) { const l = cart[+t.dataset.cq]; const p = products.find(x => x.id === l.id); const mx = Math.min(20, p ? left(p, l.size) : 20); if (+t.dataset.d > 0 && l.qty >= mx) toast(`Залишилось лише ${mx} шт.`); l.qty = Math.max(1, Math.min(mx, l.qty + +t.dataset.d)); saveCart(); drawCart(); }
   else if (t.id === 'toCheckout') { step = 'form'; drawCart(); }
-  else if (t.id === 'backCart') { step = 'cart'; drawCart(); }
+  else if (t.id === 'backCart') { const f = $('#orderForm'); if (f) buyer = Object.fromEntries(new FormData(f)); step = 'cart'; drawCart(); }
+  else if (t.id === 'backForm') { step = 'form'; drawCart(); }
+  else if (t.id === 'payBtn') placeOrder(t, 'Надіслати замовлення');
+  else if (t.dataset.copy !== undefined) {
+    const v = t.dataset.copy, done = () => { t.textContent = 'Скопійовано'; t.classList.add('ok'); setTimeout(() => { t.textContent = 'Копіювати'; t.classList.remove('ok'); }, 1600); };
+    (navigator.clipboard?.writeText(v) || Promise.reject()).then(done, () => {
+      const ta = document.createElement('textarea'); ta.value = v; document.body.append(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch { toast(v); } ta.remove();
+    });
+  }
 });
 $('#drawer').addEventListener('submit', e => { e.preventDefault(); submitOrder(e.target); });
 
