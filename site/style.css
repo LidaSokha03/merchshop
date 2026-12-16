@@ -306,7 +306,7 @@ span.pill.off{color:var(--soft);border-style:dashed}
 .strip:hover .strip-track{animation-play-state:paused}
 @keyframes strip{to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.strip-track{animation:none}}
-.si{flex:none;border:0;background:var(--card);padding:0;height:clamp(150px,17vw,250px);aspect-ratio:1;display:grid;place-items:center;overflow:hidden;border-radius:var(--r)}
+.si{flex:none;border:0;background:none;padding:0;height:clamp(150px,17vw,250px);aspect-ratio:1;display:grid;place-items:center}
 .si img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply;transition:transform .4s}
 .si:hover img{transform:scale(1.05)}
 
