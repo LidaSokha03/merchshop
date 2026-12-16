@@ -300,7 +300,7 @@ function drawCart(){
     $('#orderForm').addEventListener('change', () => { $('#sendBtn').textContent = btnText(); });
   } else if (step === 'pay') {
     const P = C.payee || {};
-    const purpose = `Оплата за мерч, ${buyer.name.trim()}`;
+    const purpose = 'Оплата товару';
     const row = (k, v, shown) => `<div class="req"><div><span>${k}</span><b>${esc(shown || v)}</b></div><button type="button" class="copy" data-copy="${esc(v)}">Копіювати</button></div>`;
     $('#dBody').innerHTML = `
       <div class="paycard">
