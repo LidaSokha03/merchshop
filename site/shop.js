@@ -304,7 +304,7 @@ function drawCart(){
     const row = (k, v, shown) => `<div class="req"><div><span>${k}</span><b>${esc(shown || v)}</b></div><button type="button" class="copy" data-copy="${esc(v)}">Копіювати</button></div>`;
     $('#dBody').innerHTML = `
       <div class="paycard">
-        <div class="amt"><span>Сума передоплати</span><strong>${money(total())}</strong></div>
+        <div class="amt"><span>Сума оплати</span><strong>${money(total())}</strong></div>
         <div class="reqs">
           <h4>Реквізити для оплати</h4>
           ${row('Отримувач', P.name || '')}
